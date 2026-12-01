@@ -1,0 +1,126 @@
+// This extension's settings (its own entry in SillyTavern's extension settings) and its drawer.
+
+import { ctx } from './host.js';
+
+export const MODULE = 'npc_book_phone';
+
+export const DEFAULT_SYSTEM_PROMPT = `[PHONE MODE ACTIVE]
+You are currently texting {{user}} via smartphone messenger.
+CRITICAL RULES:
+1. Output ONLY direct text messages.
+2. NEVER write narration, physical actions, asterisks (*walks over*), scene descriptions, or dialogue tags.
+3. Write naturally like real mobile texting: use casual phrasing, abbreviations, reactions, and emojis where appropriate for your character.
+4. Keep replies concise and punchy like real SMS/chat messages.`;
+
+export const DEFAULT_LLM_RULE = `Phone:
+- [[USER]] has a smartphone, and the characters can text [[USER]]. When it makes sense in the story that a character sends [[USER]] a text message right now (they are somewhere else, it is private, or texting is simply what they would do), add a phone block after your reply, outside the <npcs> block:
+<phone>{"messages": [{"id": "<character id>", "content": "<the text>"}]}</phone>
+- "id" is the sender's id as in Known NPCs. One entry per text; several texts or senders may be in one block. Write the texts like real SMS: short, casual, in the character's own voice.
+- Only texts sent now, in this reply. Never repeat texts that are already in <mobile-history>, and never write texts from [[USER]]. No block when nobody texts.
+- People who can text: [[PHONE_CONTACTS]]`;
+
+export const DEFAULT_IMG_PROMPT = 'smartphone photo, casual candid snapshot, taken on phone camera, ';
+
+const DEFAULTS = {
+    layoutMode: 'desktop', // desktop (draggable) | tablet (hold & drag) | mobile (fixed overlay)
+    imgEnabled: true,
+    systemPrompt: DEFAULT_SYSTEM_PROMPT,
+    imgPrompt: DEFAULT_IMG_PROMPT,
+    contextCount: 10,
+    sceneButton: true,
+    openAtStart: 'flag', // flag: only when the greeting's phone block says "open": true | texts: also when it has texts | always
+    notify: true, // a pop-up when a text arrives while the phone is closed or on another conversation
+    llmTexts: true, // tell the AI it can send texts, and read the ones it sends
+    llmRule: DEFAULT_LLM_RULE,
+};
+
+/** Settings, created on first use from ST Phone Chat's settings when there are any. */
+export function settings() {
+    const es = ctx().extensionSettings;
+    if (!es[MODULE]) {
+        const old = es['st-phone-chat'] || {};
+        const s = structuredClone(DEFAULTS);
+        for (const k of ['layoutMode', 'imgEnabled', 'systemPrompt', 'imgPrompt', 'contextCount']) if (old[k] !== undefined) s[k] = old[k];
+        es[MODULE] = s;
+    }
+    const s = es[MODULE];
+    for (const [k, v] of Object.entries(DEFAULTS)) if (s[k] === undefined) s[k] = structuredClone(v);
+    return s;
+}
+
+export const save = () => ctx().saveSettingsDebounced();
+
+/** Drawer in Extensions → settings. `onChange(key)` runs after a setting changed. */
+export function mountSettings(onChange) {
+    if ($('#npcbp_settings').length) return;
+    const s = settings();
+    const html = $(`<div id="npcbp_settings">
+        <div class="inline-drawer">
+            <div class="inline-drawer-toggle inline-drawer-header"><b><i class="fa-solid fa-mobile-screen-button"></i> NPC Book — Phone</b><div class="inline-drawer-icon fa-solid fa-circle-chevron-down down"></div></div>
+            <div class="inline-drawer-content">
+                <div class="flex-container flexFlowColumn">
+                    <label><small>Layout mode</small>
+                        <select data-k="layoutMode" class="text_pole">
+                            <option value="desktop">Desktop (draggable)</option>
+                            <option value="tablet">Tablet (hold &amp; drag)</option>
+                            <option value="mobile">Mobile (fixed overlay)</option>
+                        </select>
+                    </label>
+                    <label class="checkbox_label"><input type="checkbox" data-k="sceneButton"> Phone button in the scene bar</label>
+                    <label><small>Open the phone at the start of a chat <i class="fa-solid fa-circle-info" title="While the chat has no message from you yet. A greeting's phone block with &quot;open&quot;: true always opens it."></i></small>
+                        <select data-k="openAtStart" class="text_pole">
+                            <option value="flag">Only when the greeting says &quot;open&quot;: true</option>
+                            <option value="texts">When the greeting has phone texts</option>
+                            <option value="always">Always</option>
+                        </select>
+                    </label>
+                    <label class="checkbox_label"><input type="checkbox" data-k="notify"> Pop-up when a text arrives</label>
+                    <label class="checkbox_label"><input type="checkbox" data-k="llmTexts"> The AI can send texts <i class="fa-solid fa-circle-info" title="Adds the phone rule to NPC Book's tracking instructions: the AI may end a reply with a &lt;phone&gt; JSON block when a character texts you. The block is removed from the reply and the texts land on the phone."></i></label>
+                    <div class="menu_button" data-prompt="llmRule" style="width:fit-content"><i class="fa-solid fa-pen-to-square"></i> AI phone rule</div>
+                    <label class="checkbox_label"><input type="checkbox" data-k="imgEnabled"> Image generation button <i class="fa-solid fa-circle-info" title="A camera button in the phone that sends a photo from the contact, made with SillyTavern's image generation (/sd)."></i></label>
+                    <label><small>Phone system prompt <i class="fa-solid fa-circle-info" title="Used only for phone replies (it does not go through the Prompt Manager). {{char}} is the contact you are texting, {{user}} is you."></i></small>
+                        <textarea data-k="systemPrompt" class="text_pole textarea_compact" rows="6"></textarea>
+                    </label>
+                    <div class="menu_button" data-reset="systemPrompt" style="width:fit-content"><i class="fa-solid fa-rotate-left"></i> Reset prompt</div>
+                    <label><small>Image prompt prefix</small>
+                        <textarea data-k="imgPrompt" class="text_pole textarea_compact" rows="2"></textarea>
+                    </label>
+                    <label><small>Story messages sent with a phone reply (background)</small>
+                        <input data-k="contextCount" type="number" class="text_pole" min="0" max="50">
+                    </label>
+                </div>
+            </div>
+        </div>
+    </div>`);
+    const fill = () => html.find('[data-k]').each((_, el) => {
+        const k = $(el).data('k');
+        if (el.type === 'checkbox') el.checked = !!s[k];
+        else $(el).val(s[k] ?? '');
+    });
+    fill();
+    html.on('input change', '[data-k]', (e) => {
+        const el = e.target;
+        const k = $(el).data('k');
+        s[k] = el.type === 'checkbox' ? el.checked : el.type === 'number' ? Math.max(0, Number(el.value) || 0) : el.value;
+        save();
+        onChange?.(k);
+    });
+    html.on('click', '[data-reset]', (e) => {
+        const k = $(e.currentTarget).data('reset');
+        s[k] = k === 'systemPrompt' ? DEFAULT_SYSTEM_PROMPT : DEFAULTS[k];
+        fill();
+        save();
+    });
+    html.on('click', '[data-prompt]', async () => {
+        const c = ctx();
+        const box = $(`<div style="text-align:left;display:flex;flex-direction:column;gap:6px"><small>Added to NPC Book's tracking rules while "The AI can send texts" is on. Placeholders: [[USER]] [[PHONE_CONTACTS]] (everyone you can text, as id (name)).</small><textarea class="text_pole" rows="14"></textarea><div class="menu_button npcbp-reset" style="width:fit-content"><i class="fa-solid fa-rotate-left"></i> Reset to default</div></div>`);
+        const ta = box.find('textarea').val(String(s.llmRule ?? ''));
+        box.on('click', '.npcbp-reset', () => ta.val(DEFAULT_LLM_RULE));
+        if (!await c.callGenericPopup(box, c.POPUP_TYPE.CONFIRM, '', { wide: true, large: true, okButton: 'Save', cancelButton: 'Cancel' })) return;
+        s.llmRule = String(ta.val() ?? '');
+        save();
+        onChange?.('llmRule');
+    });
+    const host = $('#extensions_settings2').length ? $('#extensions_settings2') : $('#extensions_settings');
+    host.append(html);
+}
