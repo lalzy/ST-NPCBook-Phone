@@ -3,7 +3,7 @@ A sister extension for [NPC Book](https://github.com/lalzy/ST-NPC-Book)
 
 Create a (smart)phone overlay to send text-messages between user and character(s) in the scene.
 
-![image of the extension's phone UI](https://github.com/lalzy/ST-NPCBook-Phone/blob/main/image1.png?raw=true)
+![image of the extension's phone UI](https://github.com/lalzy/ST-NPCBook-Phone/blob/main/image.png?raw=true)
 
 ## Requirements
 - [NPC Book](https://github.com/lalzy/ST-NPC-Book)
@@ -20,7 +20,7 @@ Or install it manually: download this repository and put the files in `SillyTave
 ## Using it
 There's a new icon ![phone icon](https://github.com/lalzy/ST-NPCBook-Phone/blob/main/phone.svg?raw=true) in the chat-bar. Pressing it will open up the phone-screen where you can send a phone-message to the character. If the character decides to send you a message, you will see an notification icon ![phone icon when new message](https://github.com/lalzy/ST-NPCBook-Phone/blob/main/alert.svg?raw=true) telling you you've recieved a message.
 
-Pressign the [photo icon](https://github.com/lalzy/ST-NPCBook-Phone/blob/main/image.svg?raw=true) picture icon will ask the LLM to generate a selfie.
+Pressign the ![photo icon](https://github.com/lalzy/ST-NPCBook-Phone/blob/main/image.svg?raw=true) picture icon will ask the LLM to generate a selfie.
 
 
 ## How it works
