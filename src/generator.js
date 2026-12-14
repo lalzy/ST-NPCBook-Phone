@@ -3,8 +3,8 @@
 //   Sven: omw
 //   Lily:
 
-import { ctx } from './host.js';
-import { USER, contactInfo, displayName } from './contacts.js';
+import { api, ctx } from './host.js';
+import { USER, contactInfo, contactStateInfo, displayName } from './contacts.js';
 import { DEFAULT_SYSTEM_PROMPT, settings } from './settings.js';
 import { stripMobileHistory } from './history.js';
 import { appendMessage, findMessage, store, threadOf, updateMessage } from './storage.js';
@@ -26,6 +26,28 @@ function systemPrompt(contact) {
     const text = String(raw).replace(/\{\{char\}\}/gi, displayName(contact));
     const sub = typeof c.substituteParams === 'function' ? c.substituteParams(text) : text;
     return sub.replace(/\{\{user\}\}/gi, displayName(USER));
+}
+
+/** Parse an optional `<state>{...}</state>` block at the end of a phone reply and strip it from the displayed text. */
+export function parseReplyStateTag(raw) {
+    const src = String(raw || '').trim();
+    const m = src.match(/<state\b[^>]*>([\s\S]*?)(?:<\/state>|$)/i);
+    if (!m) return { cleaned: src, statePatch: null };
+    const cleaned = src.replace(m[0], '').replace(/\n{3,}/g, '\n\n').trim();
+    const body = m[1].trim();
+    if (!body) return { cleaned, statePatch: null };
+    let parsed = null;
+    if (typeof api.util?.parseJson === 'function') {
+        const res = api.util.parseJson(body);
+        if (res && typeof res === 'object' && !Array.isArray(res)) parsed = res;
+    }
+    if (!parsed) {
+        try {
+            const p = JSON.parse(body);
+            if (p && typeof p === 'object' && !Array.isArray(p)) parsed = p;
+        } catch { /* ignore malformed state block */ }
+    }
+    return { cleaned, statePatch: parsed };
 }
 
 /** Parse an LLM phone reply for an optional `[IMAGE: description]` tag. */
@@ -57,6 +79,17 @@ export function buildPrompt(contact, messages, { regenerate = null, maxChatIndex
             .filter(l => !/:\s*$/.test(l)).join('\n')
         : '';
     const info = contactInfo(contact);
+    const liveState = contactStateInfo(contact);
+    const nbSettings = api.getSettings?.() || {};
+    const stateOptions = [
+        Array.isArray(nbSettings.postures) && nbSettings.postures.length ? `Valid postures: ${nbSettings.postures.join(', ')}` : '',
+        Array.isArray(nbSettings.states) && nbSettings.states.length ? `Valid moods ("state"): ${nbSettings.states.join(', ')}` : '',
+        Array.isArray(nbSettings.conditions) && nbSettings.conditions.length ? `Valid clothing conditions: ${nbSettings.conditions.join(', ')}` : '',
+    ].filter(Boolean).join('\n');
+    const stateSection = liveState
+        ? `\n\n--- CURRENT AUTHORITATIVE STATE OF ${name} (HIGHEST PRIORITY — ALWAYS OVERRIDES IN-PERSON CONTEXT) ---\n${liveState}\n(IMPORTANT: Treat the state above as absolute ground truth for ${name} right now, even if the background in-person context implies a different mood, posture, or outfit. Match ${name}'s tone, word choice, and any photo descriptions to this exact mood, posture, and clothing. If this reply or photo changes ${name}'s posture, mood, feelings, or outfit, end with <state>{...}</state> containing only the changed fields.${stateOptions ? `\n${stateOptions}` : ''})`
+        : '';
+
     const lineOf = (m) => `${displayName(m.from, m.name)}: ${formatMessageBody(m)}`;
     const thread = messages.map(lineOf).join('\n');
 
@@ -83,7 +116,7 @@ export function buildPrompt(contact, messages, { regenerate = null, maxChatIndex
         header = '--- ACTIVE PHONE TEXT THREAD (Reply directly to the latest text below) ---';
     }
 
-    return `${systemPrompt(contact)}\n\n${info ? `${info}\n` : ''}--- RECENT IN-PERSON CONTEXT (Background only) ---\n${recent || '(None)'}\n\n${header}\n${body}${regenNote}\n${name}:`;
+    return `${systemPrompt(contact)}\n\n${info ? `${info}\n` : ''}--- RECENT IN-PERSON CONTEXT (Background only) ---\n${recent || '(None)'}${stateSection}\n\n${header}\n${body}${regenNote}\n${name}:`;
 }
 
 /**
@@ -120,8 +153,12 @@ export async function generateReply(contact, { swipeOf = null, onUpdate = null }
         const tag = `${displayName(contact)}:`;
         if (raw.startsWith(tag)) raw = raw.slice(tag.length).trim();
         if (!raw) return;
-        const { text, imageText } = parseReplyImageTag(raw);
+        const { cleaned, statePatch } = parseReplyStateTag(raw);
+        const { text, imageText } = parseReplyImageTag(cleaned);
         if (!text && !imageText) return;
+        if (statePatch && typeof api.updateInstanceState === 'function') {
+            api.updateInstanceState(contact, statePatch);
+        }
         if (swipeOf !== null) {
             updateMessage(swipeOf, (m) => {
                 m.swipes = Array.isArray(m.swipes) ? m.swipes : [m.text || ''];

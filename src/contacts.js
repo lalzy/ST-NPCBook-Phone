@@ -110,3 +110,42 @@ export function contactInfo(id) {
     ].filter(Boolean);
     return lines.length ? `Character Info (${name}): ${lines.join('\n')}` : '';
 }
+
+/**
+ * Live authoritative NPC Book instance state for `id` (mood, posture, private feelings, currently wearing, wardrobe),
+ * or '' when the contact has no NPC Book instance.
+ */
+export function contactStateInfo(id) {
+    if (!id || id === USER || id === MAIN) return '';
+    const inst = api.getInstance?.(id);
+    if (!inst) return '';
+    const s = api.getSettings?.() || {};
+    const slotLabel = api.clothing?.SLOT_LABEL || {};
+    const defCond = Array.isArray(s.conditions) && s.conditions.length ? s.conditions[0] : 'Worn';
+    const lines = [];
+    if (inst.state) lines.push(`Mood / State: ${inst.state}`);
+    if (inst.posture) lines.push(`Posture: ${inst.posture}`);
+    if (inst.feelings && String(inst.feelings).trim()) lines.push(`Private feelings: ${String(inst.feelings).trim()}`);
+    if (s.trackOutfits !== false) {
+        const worn = api.clothing?.resolveOutfit ? api.clothing.resolveOutfit(inst.outfit) : (Array.isArray(inst.outfit) ? inst.outfit : []);
+        if (worn.length || inst.dressed) {
+            const parts = worn.map((w) => {
+                const cond = w.condition && w.condition !== defCond ? ` (${w.condition})` : '';
+                const slots = (w.slots || []).map(k => slotLabel[k] || k).join(' + ');
+                return slots ? `${slots}: ${w.name}${cond}` : `${w.name}${cond}`;
+            });
+            const exp = s.describeExposure !== false && api.clothing?.exposureSummary ? api.clothing.exposureSummary(worn) : '';
+            lines.push(`Currently wearing: ${parts.length ? parts.join('; ') : 'nothing'}${exp ? ` [exposure: ${exp}]` : ''}`);
+        }
+    }
+    const cat = api.getOutfitCatalog?.(id);
+    if (cat?.items?.length) {
+        const wList = cat.items.map((it) => {
+            const slots = (it.slots || []).map(k => slotLabel[k] || k).join(', ');
+            return `${it.id || it.name} = ${it.name}${slots ? ` [${slots}]` : ''}`;
+        }).join('; ');
+        lines.push(`Wardrobe (available clothing): ${wList}`);
+    }
+    return lines.join('\n');
+}
+

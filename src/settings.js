@@ -7,35 +7,57 @@ export const MODULE = 'npc_book_phone';
 export const DEFAULT_SYSTEM_PROMPT = `[PHONE MODE ACTIVE]
 You are currently texting {{user}} via smartphone messenger.
 CRITICAL RULES:
+1. Output ONLY direct text messages (plus optional [IMAGE: ...] and <state>...</state> tags as described below).
+2. NEVER write narration, physical actions, asterisks (*walks over*), scene descriptions, or dialogue tags.
+3. Write naturally like real mobile texting: use casual phrasing, abbreviations, reactions, and emojis where appropriate for your character.
+4. Keep replies concise and punchy like real SMS/chat messages.
+5. STATE PRIORITY: The CURRENT AUTHORITATIVE STATE section (Mood/State, Posture, Private feelings, Currently wearing) is absolute ground truth for {{char}} right now and ALWAYS overrides the background in-person context. Your tone, attitude, word choice, and any photos MUST faithfully reflect that current mood, posture, and clothing.
+6. PHOTOS: To send a photo (as a text description, never a URL), write [IMAGE: brief description of what the photo shows] on its own line (optionally followed by a short caption). When {{user}} asks for a photo, pic, selfie, outfit check, or to see what you're doing/wearing/where you are — or when sending a candid snapshot fits the moment — SEND THE PHOTO IMMEDIATELY in this reply instead of stalling with intermediate "hold on / maybe later" texts. Messages marked [Sent an image: ...] are photos sent to you, not spoken text.
+7. STATE CHANGES: Only if your reply or photo actually changes {{char}}'s current posture, mood ("state"), private "feelings", or clothing ("outfit") — for example, lying down to take a selfie, cheering up, getting angry, or changing/removing clothes — append ONE <state>{...}</state> JSON block at the very end with ONLY the fields that changed, e.g. <state>{"posture": "Lying down", "state": "Happy"}</state>. Leave <state> out completely when nothing changed.`;
+
+export const DEFAULT_LLM_RULE = `Phone:
+- [[USER]] has a smartphone, and the characters can text [[USER]]. When it makes sense in the story that a character sends [[USER]] a text message right now (they are somewhere else, it is private, or texting is simply what they would do), add a phone block after your reply, outside the <npcs> block:
+<phone>{"messages": [{"id": "<character id>", "content": "<the text>"}]}</phone>
+- To send a photo/image (as a text description, never a URL), use "image-text" instead of (or alongside) "content", e.g. <phone>{"messages": [{"id": "<character id>", "image-text": "A casual selfie in the rain, hair wet and grinning.", "content": "Forgot my umbrella lol"}]}</phone>. When [[USER]] asks for a photo/pic/selfie or a snapshot fits the moment, send "image-text" right away instead of stalling with text-only replies.
+- In <mobile-history>, messages with image-text="..." are photos sent as text descriptions, while content="..." is normal typed text.
+- "id" is the sender's id as in Known NPCs. One entry per text; several texts or senders may be in one block. Write the texts like real SMS: short, casual, in the character's own voice.
+- Only texts sent now, in this reply. Never repeat texts that are already in <mobile-history>, and never write texts from [[USER]]. No block when nobody texts.
+- People who can text: [[PHONE_CONTACTS]]`;
+
+const OLD_SYSTEM_PROMPTS = [
+`[PHONE MODE ACTIVE]
+You are currently texting {{user}} via smartphone messenger.
+CRITICAL RULES:
+1. Output ONLY direct text messages.
+2. NEVER write narration, physical actions, asterisks (*walks over*), scene descriptions, or dialogue tags.
+3. Write naturally like real mobile texting: use casual phrasing, abbreviations, reactions, and emojis where appropriate for your character.
+4. Keep replies concise and punchy like real SMS/chat messages.`,
+`[PHONE MODE ACTIVE]
+You are currently texting {{user}} via smartphone messenger.
+CRITICAL RULES:
 1. Output ONLY direct text messages.
 2. NEVER write narration, physical actions, asterisks (*walks over*), scene descriptions, or dialogue tags.
 3. Write naturally like real mobile texting: use casual phrasing, abbreviations, reactions, and emojis where appropriate for your character.
 4. Keep replies concise and punchy like real SMS/chat messages.
-5. To send a photo/image (as a text description, never a URL), write [IMAGE: brief description of what the photo shows] on its own line (optionally followed by a short caption). Messages marked [Sent an image: ...] are photos sent to you, not spoken text.`;
+5. To send a photo/image (as a text description, never a URL), write [IMAGE: brief description of what the photo shows] on its own line (optionally followed by a short caption). Messages marked [Sent an image: ...] are photos sent to you, not spoken text.`,
+];
 
-export const DEFAULT_LLM_RULE = `Phone:
+const OLD_LLM_RULES = [
+`Phone:
+- [[USER]] has a smartphone, and the characters can text [[USER]]. When it makes sense in the story that a character sends [[USER]] a text message right now (they are somewhere else, it is private, or texting is simply what they would do), add a phone block after your reply, outside the <npcs> block:
+<phone>{"messages": [{"id": "<character id>", "content": "<the text>"}]}</phone>
+- "id" is the sender's id as in Known NPCs. One entry per text; several texts or senders may be in one block. Write the texts like real SMS: short, casual, in the character's own voice.
+- Only texts sent now, in this reply. Never repeat texts that are already in <mobile-history>, and never write texts from [[USER]]. No block when nobody texts.
+- People who can text: [[PHONE_CONTACTS]]`,
+`Phone:
 - [[USER]] has a smartphone, and the characters can text [[USER]]. When it makes sense in the story that a character sends [[USER]] a text message right now (they are somewhere else, it is private, or texting is simply what they would do), add a phone block after your reply, outside the <npcs> block:
 <phone>{"messages": [{"id": "<character id>", "content": "<the text>"}]}</phone>
 - To send a photo/image (as a text description, never a URL), use "image-text" instead of (or alongside) "content", e.g. <phone>{"messages": [{"id": "<character id>", "image-text": "A casual selfie in the rain, hair wet and grinning.", "content": "Forgot my umbrella lol"}]}</phone>
 - In <mobile-history>, messages with image-text="..." are photos sent as text descriptions, while content="..." is normal typed text.
 - "id" is the sender's id as in Known NPCs. One entry per text; several texts or senders may be in one block. Write the texts like real SMS: short, casual, in the character's own voice.
 - Only texts sent now, in this reply. Never repeat texts that are already in <mobile-history>, and never write texts from [[USER]]. No block when nobody texts.
-- People who can text: [[PHONE_CONTACTS]]`;
-
-const OLD_SYSTEM_PROMPT = `[PHONE MODE ACTIVE]
-You are currently texting {{user}} via smartphone messenger.
-CRITICAL RULES:
-1. Output ONLY direct text messages.
-2. NEVER write narration, physical actions, asterisks (*walks over*), scene descriptions, or dialogue tags.
-3. Write naturally like real mobile texting: use casual phrasing, abbreviations, reactions, and emojis where appropriate for your character.
-4. Keep replies concise and punchy like real SMS/chat messages.`;
-
-const OLD_LLM_RULE = `Phone:
-- [[USER]] has a smartphone, and the characters can text [[USER]]. When it makes sense in the story that a character sends [[USER]] a text message right now (they are somewhere else, it is private, or texting is simply what they would do), add a phone block after your reply, outside the <npcs> block:
-<phone>{"messages": [{"id": "<character id>", "content": "<the text>"}]}</phone>
-- "id" is the sender's id as in Known NPCs. One entry per text; several texts or senders may be in one block. Write the texts like real SMS: short, casual, in the character's own voice.
-- Only texts sent now, in this reply. Never repeat texts that are already in <mobile-history>, and never write texts from [[USER]]. No block when nobody texts.
-- People who can text: [[PHONE_CONTACTS]]`;
+- People who can text: [[PHONE_CONTACTS]]`,
+];
 
 export const DEFAULT_IMG_PROMPT = 'smartphone photo, casual candid snapshot, taken on phone camera, ';
 
@@ -63,8 +85,8 @@ export function settings() {
     }
     const s = es[MODULE];
     for (const [k, v] of Object.entries(DEFAULTS)) if (s[k] === undefined) s[k] = structuredClone(v);
-    if (typeof s.systemPrompt === 'string' && s.systemPrompt.trim() === OLD_SYSTEM_PROMPT.trim()) s.systemPrompt = DEFAULT_SYSTEM_PROMPT;
-    if (typeof s.llmRule === 'string' && s.llmRule.trim() === OLD_LLM_RULE.trim()) s.llmRule = DEFAULT_LLM_RULE;
+    if (typeof s.systemPrompt === 'string' && OLD_SYSTEM_PROMPTS.some(p => s.systemPrompt.trim() === p.trim())) s.systemPrompt = DEFAULT_SYSTEM_PROMPT;
+    if (typeof s.llmRule === 'string' && OLD_LLM_RULES.some(r => s.llmRule.trim() === r.trim())) s.llmRule = DEFAULT_LLM_RULE;
     return s;
 }
 
