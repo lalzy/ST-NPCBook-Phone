@@ -108,13 +108,13 @@ function resync() {
 }
 
 export async function register() {
-    api.registerExtension(definition());
     mountSettings((key) => {
         if (key === 'layoutMode') applyLayoutMode();
         if (key === 'sceneButton') api.registerExtension(definition());
         if (key === 'llmTexts' || key === 'llmRule') api.refreshPrompts();
         refresh();
     });
+    api.registerExtension(definition());
     createPhoneUI();
     registerWandButton();
 
