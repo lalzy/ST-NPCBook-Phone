@@ -72,80 +72,112 @@ function formatMessageBody(m) {
     return m?.text || (m?.image ? '[Sent an image]' : '');
 }
 
-/** Build the actual `system` role prompt sent to `generateRaw` (Phone system prompt + NPC Book tracking rules). */
-export function buildSystemPrompt(contact, { hasLiveState = true } = {}) {
-    const base = systemPrompt(contact);
-    if (!hasLiveState) return base;
-    const name = displayName(contact);
-    const trackingRules = typeof api.buildTrackingRules === 'function'
-        ? api.buildTrackingRules({ excludeExtIds: ['phone'] })
-        : '';
-    const stateInstr = `If your reply or photo changes ANYTHING tracked for ${name} — posture, mood ("state"), feelings, clothing ("outfit"), wardrobe, relationships, details, or any custom field — append ONE <state>{...}</state> JSON object at the very end with ONLY the changed fields. Leave <state> out completely if nothing changed.`;
-    return trackingRules
-        ? `${base}\n\n${stateInstr}\n\nTracking Rules (same format as main chat, inside <state>{...}</state>):\n${trackingRules}`
-        : `${base}\n\n${stateInstr}`;
-}
-
-/** The prompt for a reply from `contact`, given the thread's messages up to the reply. */
-export function buildPrompt(contact, messages, { regenerate = null, maxChatIndex = null, scene = null, includeSystem = false } = {}) {
+/**
+ * Build the `system` prompt sent to `generateRaw` (mirrors SillyTavern's Prompt Manager top block):
+ * Phone system prompt → Story Scenario → Current Character Sheet (<char>) → Tracking Rules.
+ */
+export function buildSystemPrompt(contact, { scene = null } = {}) {
     const c = ctx();
     const name = displayName(contact);
-    const user = displayName(USER);
-    const count = Math.max(0, Number(settings().contextCount) || 0);
-    const allChat = Array.isArray(c.chat) ? c.chat : [];
-    const scopedChat = Number.isInteger(maxChatIndex) ? allChat.slice(0, Math.max(0, maxChatIndex)) : allChat;
-    const recent = count
-        ? scopedChat.filter(m => !m.is_system).slice(-count)
-            .map(m => `${m.name || (m.is_user ? user : c.name2)}: ${stripMobileHistory(m.mes)}`)
-            .filter(l => !/:\s*$/.test(l)).join('\n')
-        : '';
+    const parts = [systemPrompt(contact)];
 
-    // Include the active character card's scenario (if any) so the story premise is never lost past contextCount.
+    // Include the active character card's scenario (if any) so the premise is never lost past contextCount.
     const ch = !c.groupId ? c.characters?.[c.characterId] : null;
     const rawScenario = String(ch?.scenario || '').trim();
     const scenario = rawScenario
         ? (typeof c.substituteParams === 'function' ? c.substituteParams(rawScenario) : rawScenario)
         : '';
-    const scenarioSection = scenario ? `--- STORY SCENARIO ---\n${scenario}\n\n` : '';
+    if (scenario) parts.push(`--- STORY SCENARIO ---\n${scenario}`);
 
     const liveState = contactStateInfo(contact, scene);
-    // When buildCharContext provides the full <char> XML, avoid duplicating the static Character Info block.
     const info = liveState.startsWith('<char') ? '' : contactInfo(contact);
-    const stateSection = liveState
-        ? `--- CURRENT CHARACTER SHEET: ${name} ---\n${liveState}\n(Live state fields above — <state> mood/posture, <feelings>, <wearing>, <wardrobe>, <relationships> — are ${name}'s exact current state right now and take priority over earlier descriptions of their mood, posture, or clothing. They do NOT override the main story's plot, events, or what ${name} knows/doesn't know.)\n\n`
-        : '';
-
-    const storySection = `--- MAIN STORY (Active canon directly preceding these texts) ---\n${recent || '(None)'}\n\n`;
-
-    const lineOf = (m) => `${displayName(m.from, m.name)}: ${formatMessageBody(m)}`;
-    const thread = messages.map(lineOf).join('\n');
-
-    let header;
-    let body = thread;
-    let cue = '';
-    if (regenerate) {
-        const prev = formatMessageBody(regenerate).replace(/\s+/g, ' ').trim();
-        if (!messages.length) {
-            header = `--- PHONE TEXT THREAD (Continuation of the story above — write a fresh alternative version of ${name}'s opening text to ${user}) ---`;
-            body = '(No prior texts yet — this is the very first message in the thread.)';
-            cue = prev
-                ? `\n[REGENERATING PREVIOUS MESSAGE: Replace ${name}'s previous draft ("${prev}") with a different take on this SAME opening beat. Do NOT continue the conversation, do NOT reply to the previous draft, and do NOT act as if ${name} already texted and got no answer.]`
-                : `\n[REGENERATING PREVIOUS MESSAGE: Write a fresh opening text from ${name}. Do NOT act as if ${name} already texted and got no answer.]`;
-        } else {
-            header = `--- PHONE TEXT THREAD (Continuation of the story above — write a fresh alternative version of ${name}'s next text in reply to the thread below) ---`;
-            cue = prev
-                ? `\n[REGENERATING PREVIOUS MESSAGE: Replace ${name}'s previous draft ("${prev}") with a different take on this SAME beat in reply to the thread above. Do NOT continue past the previous draft or act as if it was already sent.]`
-                : `\n[REGENERATING PREVIOUS MESSAGE: Write a different alternative reply to the thread above. Do NOT continue past the previous reply.]`;
-        }
-    } else if (!messages.length) {
-        header = `--- PHONE TEXT THREAD (Continuation of the story above — write ${name}'s opening text message to ${user}) ---`;
-    } else {
-        header = `--- PHONE TEXT THREAD (Continuation of the story above via text message with ${name}) ---`;
-        cue = `\n[React strictly in character as ${name} to the latest message above given the full story, real stakes, and ${name}'s personality, boundaries, and relationships. Do NOT blindly agree, play along, or keep an earlier affectionate/casual tone if the latest message reveals a shock, betrayal, mistake, or crisis.]`;
+    if (info) parts.push(info);
+    if (liveState) {
+        const trackingRules = typeof api.buildTrackingRules === 'function'
+            ? api.buildTrackingRules({ excludeExtIds: ['phone'] })
+            : '';
+        parts.push(
+            `--- CURRENT CHARACTER SHEET: ${name} ---\n${liveState}\n`
+            + `(Live state fields above — <state> mood/posture, <feelings>, <wearing>, <wardrobe>, <relationships> — are ${name}'s exact current state right now and take priority over earlier descriptions of their mood, posture, or clothing. They do NOT override the main story's plot, events, or what ${name} knows/doesn't know.)\n`
+            + `If your reply or photo changes ANYTHING tracked for ${name} — posture, mood ("state"), feelings, clothing ("outfit"), wardrobe, relationships, details, or any custom field — append ONE <state>{...}</state> JSON object at the very end with ONLY the changed fields. Leave <state> out completely if nothing changed.`
+            + (trackingRules ? `\n\nTracking Rules (same format as main chat, inside <state>{...}</state>):\n${trackingRules}` : ''),
+        );
     }
 
-    const sysPrefix = includeSystem ? `${buildSystemPrompt(contact, { hasLiveState: !!liveState })}\n\n` : '';
-    return `${sysPrefix}${scenarioSection}${info ? `${info}\n\n` : ''}${stateSection}${storySection}${header}\n${body}${cue}\n${name}:`;
+    return parts.filter(Boolean).join('\n\n');
+}
+
+/**
+ * Build real multi-turn Chat Completion messages (`[{ role, content }]`) for `generateRaw`, matching how
+ * SillyTavern's main chat sends context history:
+ *   1. Main-chat messages as real `user` / `assistant` turns (active canon).
+ *   2. A lightweight `system` transition into the phone thread.
+ *   3. Phone thread messages as real `user` / `assistant` turns.
+ *   4. Optional post-history `system` instruction (for regenerating or opening a thread).
+ */
+export function buildPromptMessages(contact, messages, { regenerate = null, maxChatIndex = null } = {}) {
+    const c = ctx();
+    const name = displayName(contact);
+    const user = displayName(USER);
+    const out = [];
+
+    const count = Math.max(0, Number(settings().contextCount) || 0);
+    const allChat = Array.isArray(c.chat) ? c.chat : [];
+    const scopedChat = Number.isInteger(maxChatIndex) ? allChat.slice(0, Math.max(0, maxChatIndex)) : allChat;
+    const recentChat = count ? scopedChat.filter(m => m && !m.is_system).slice(-count) : [];
+
+    for (const m of recentChat) {
+        const content = stripMobileHistory(m.mes);
+        if (!content) continue;
+        out.push({ role: m.is_user ? 'user' : 'assistant', content });
+    }
+
+    out.push({
+        role: 'system',
+        content: `[PHONE TEXT THREAD: The story continues below via smartphone text messages between ${name} and ${user}. Output ONLY ${name}'s next text message (plus optional [IMAGE: ...] and <state>...</state>).]`,
+    });
+
+    for (const m of messages || []) {
+        const body = formatMessageBody(m);
+        if (!body) continue;
+        const isUser = m.from === USER;
+        // If another NPC sent a text in this thread, prefix their display name so the model knows who spoke.
+        const content = (!isUser && m.from !== contact) ? `${displayName(m.from, m.name)}: ${body}` : body;
+        out.push({ role: isUser ? 'user' : 'assistant', content });
+    }
+
+    if (regenerate) {
+        const prev = formatMessageBody(regenerate).replace(/\s+/g, ' ').trim();
+        if (!messages?.length) {
+            out.push({
+                role: 'user',
+                content: prev
+                    ? `[REGENERATE OPENING TEXT: Write a fresh alternative version of ${name}'s opening text message to ${user}, replacing the previous draft ("${prev}") on this SAME beat. Do NOT continue the conversation or act as if ${name} already texted and got no answer.]`
+                    : `[REGENERATE OPENING TEXT: Write a fresh opening text message from ${name} to ${user}. Do NOT act as if ${name} already texted and got no answer.]`,
+            });
+        } else {
+            out.push({
+                role: 'system',
+                content: prev
+                    ? `[REGENERATE PREVIOUS REPLY: Write a fresh alternative version of ${name}'s reply to the latest text above, replacing the previous draft ("${prev}") on this SAME beat. Do NOT continue past the previous draft or act as if it was already sent.]`
+                    : `[REGENERATE PREVIOUS REPLY: Write a different alternative reply from ${name} to the latest text above. Do NOT continue past the previous reply.]`,
+            });
+        }
+    } else if (!messages?.length) {
+        out.push({
+            role: 'user',
+            content: `[Write ${name}'s opening text message to ${user} following the story above.]`,
+        });
+    }
+
+    return out;
+}
+
+/** String representation helper (kept for debugging/tests). */
+export function buildPrompt(contact, messages, opts = {}) {
+    const sys = buildSystemPrompt(contact, { scene: opts.scene ?? null });
+    const turns = buildPromptMessages(contact, messages, opts);
+    return [{ role: 'system', content: sys }, ...turns].map(m => `[${m.role}]\n${m.content}`).join('\n\n');
 }
 
 /**
@@ -177,11 +209,10 @@ export async function generateReply(contact, { swipeOf = null, onUpdate = null }
         const prior = list.slice(0, upTo);
         // Compute staged phone state strictly BEFORE swipeOf (or current staged phone state for a new reply).
         const { scene: phoneScene } = computePhoneScene({ beforeId: swipeOf });
-        const hasLiveState = !!contactStateInfo(contact, phoneScene);
-        const sysPrompt = buildSystemPrompt(contact, { hasLiveState });
-        const prompt = buildPrompt(contact, prior, { regenerate, maxChatIndex, scene: phoneScene, includeSystem: false });
+        const sysPrompt = buildSystemPrompt(contact, { scene: phoneScene });
+        const promptMessages = buildPromptMessages(contact, prior, { regenerate, maxChatIndex });
         const user = displayName(USER);
-        const reply = await c.generateRaw({ prompt, systemPrompt: sysPrompt, stopStrings: [`\n${user}:`, '\nUser:'] });
+        const reply = await c.generateRaw({ prompt: promptMessages, systemPrompt: sysPrompt, stopStrings: [`\n${user}:`, '\nUser:'] });
         let raw = String(reply || '').trim();
         // A reply that starts with the contact's own name tag.
         const tag = `${displayName(contact)}:`;
