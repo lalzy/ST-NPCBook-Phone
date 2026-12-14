@@ -20,11 +20,13 @@ import { applySeed, clearSeed, persist, seedUntouched, store } from './storage.j
  * messages) is valid too: it opens the phone at the start of the chat.
  */
 export function extractPhone(text) {
+    const parseJson = api.util?.parseJson || null;
     const ex = api.util.extractJsonKey(String(text ?? ''), EXT_ID);
     if (!ex.found) return { found: false, threads: null, open: false, cleaned: String(text ?? ''), error: null, raw: '' };
     if (ex.error && /unclosed/.test(ex.error)) return { found: true, threads: null, open: false, cleaned: String(text ?? ''), error: ex.error, raw: ex.raw };
-    const open = readPhoneOpen(ex.value !== undefined ? ex.value : readRawValue(ex.raw));
-    const threads = readPhonePayload(ex) || (open ? [] : null);
+    const val = ex.value !== undefined ? ex.value : readRawValue(ex.raw, parseJson);
+    const open = readPhoneOpen(val, parseJson);
+    const threads = readPhonePayload({ value: val, raw: ex.raw }, parseJson) || (open ? [] : null);
     if (!threads) return { found: true, threads: null, open: false, cleaned: String(text ?? ''), error: 'no readable phone messages', raw: ex.raw };
     return { found: true, threads, open, cleaned: ex.cleaned, error: null, raw: ex.raw };
 }

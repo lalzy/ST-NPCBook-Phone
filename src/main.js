@@ -21,7 +21,7 @@ const contactsForPrompt = () => chatContacts().map(c => (c.id === displayName(c.
  * them on that reply's swipe (so they roll back and come back with it). Returns the reply without them, or undefined.
  */
 function takeReplyTexts(text, { messageIndex, swipeId }) {
-    const { threads, cleaned } = extractReplyTexts(text, api.util.extractJsonKey);
+    const { threads, cleaned } = extractReplyTexts(text, api.util.extractJsonKey, api.util?.parseJson);
     if (!threads.length) return cleaned !== text ? cleaned : undefined;
     const src = { idx: messageIndex, swipe: swipeId ?? 0 };
     const kept = [];
