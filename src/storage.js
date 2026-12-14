@@ -102,7 +102,7 @@ export function threadList() {
 }
 
 /** Add a message to a contact's thread. `from` is an id ('user' or the sender's id). Returns the stored message. */
-export function appendMessage(contact, { from, text = '', image = null, imageText = '', swipes = null, swipeId = null, name = '', src = null, unread = false }) {
+export function appendMessage(contact, { from, text = '', image = null, imageText = '', swipes = null, swipeImages = null, swipeId = null, name = '', src = null, unread = false }) {
     const s = store();
     if (!s || !contact) return null;
     const list = threadOf(contact, true);
@@ -110,6 +110,7 @@ export function appendMessage(contact, { from, text = '', image = null, imageTex
     if (image) e.image = image;
     if (imageText) e.imageText = imageText;
     if (Array.isArray(swipes)) e.swipes = [...swipes];
+    if (Array.isArray(swipeImages)) e.swipeImages = [...swipeImages];
     if (typeof swipeId === 'number') e.swipeId = swipeId;
     if (name) e.name = name;
     if (src) e.src = { ...src };
@@ -282,7 +283,15 @@ export function applySeed(threads, key) {
     const ids = [];
     for (const t of threads || []) {
         for (const m of t.messages || []) {
-            const e = appendMessage(t.contact, { from: m.from, text: m.text, image: m.image, imageText: m.imageText, name: m.name, unread: !!m.unread, ...(m.from !== USER && !m.imageText ? { swipes: [m.text], swipeId: 0 } : {}) });
+            const e = appendMessage(t.contact, {
+                from: m.from,
+                text: m.text,
+                image: m.image,
+                imageText: m.imageText,
+                name: m.name,
+                unread: !!m.unread,
+                ...(m.from !== USER ? { swipes: [m.text || ''], ...(m.imageText ? { swipeImages: [m.imageText] } : {}), swipeId: 0 } : {}),
+            });
             if (e) ids.push(e.id);
         }
     }
@@ -305,12 +314,18 @@ export function clearSeed(key = null) {
 
 const srcKey = (src) => `${src.idx}:${src.swipe}`;
 
-/** Drop texts whose reply was swiped away or deleted. Returns true when something was removed. */
-export function dropStaleReplyTexts() {
+/** Drop texts whose reply was swiped away, deleted, or (when `replaceSrc` is given) regenerated at the same swipe. */
+export function dropStaleReplyTexts(replaceSrc = null) {
     const s = store();
     if (!s) return false;
     const c = chat();
-    const stale = new Set(allMessages(s).filter(m => m.src && (!c[m.src.idx] || c[m.src.idx].is_user || (c[m.src.idx].swipe_id ?? 0) !== m.src.swipe)).map(m => m.id));
+    const repKey = replaceSrc ? srcKey(replaceSrc) : null;
+    const stale = new Set(allMessages(s).filter(m => m.src && (
+        (repKey && srcKey(m.src) === repKey)
+        || !c[m.src.idx]
+        || c[m.src.idx].is_user
+        || (c[m.src.idx].swipe_id ?? 0) !== m.src.swipe
+    )).map(m => m.id));
     if (!stale.size) return false;
     keepOnly(s, allMessages(s).map(m => m.id).filter(id => !stale.has(id)));
     persist();
@@ -332,7 +347,10 @@ export function restoreReplyTexts(key) {
         if (c[i]?.is_user || !Array.isArray(texts) || !texts.length) continue;
         const src = { idx: i, swipe: c[i].swipe_id ?? 0 };
         if (have.has(srcKey(src))) continue;
-        for (const t of texts) { appendMessage(t.contact, { ...t, swipes: [t.text], swipeId: 0, src, unread: true }); n++; }
+        for (const t of texts) {
+            appendMessage(t.contact, { ...t, swipes: [t.text || ''], ...(t.imageText ? { swipeImages: [t.imageText] } : {}), swipeId: 0, src, unread: true });
+            n++;
+        }
     }
     return n;
 }

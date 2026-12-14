@@ -158,10 +158,23 @@ function swipe(id, dir) {
     const f = findMessage(id);
     if (!f || f.msg.from === USER || f.msg.image) return;
     const m = f.msg;
-    if (!Array.isArray(m.swipes) || !m.swipes.length) updateMessage(id, (x) => { x.swipes = [x.text || '']; x.swipeId = 0; });
+    if (!Array.isArray(m.swipes) || !m.swipes.length) {
+        updateMessage(id, (x) => {
+            x.swipes = [x.text || ''];
+            if (x.imageText) x.swipeImages = [x.imageText];
+            x.swipeId = 0;
+        });
+    }
     const cur = typeof m.swipeId === 'number' ? m.swipeId : 0;
-    if (dir === 'prev' && cur > 0) updateMessage(id, (x) => { x.swipeId = cur - 1; x.text = x.swipes[x.swipeId]; });
-    else if (dir === 'next' && cur < m.swipes.length - 1) updateMessage(id, (x) => { x.swipeId = cur + 1; x.text = x.swipes[x.swipeId]; });
+    const applySwipe = (x, idx) => {
+        x.swipeId = idx;
+        x.text = x.swipes[idx] ?? '';
+        const img = Array.isArray(x.swipeImages) ? (x.swipeImages[idx] || '') : '';
+        if (img) x.imageText = img;
+        else delete x.imageText;
+    };
+    if (dir === 'prev' && cur > 0) updateMessage(id, (x) => applySwipe(x, cur - 1));
+    else if (dir === 'next' && cur < m.swipes.length - 1) updateMessage(id, (x) => applySwipe(x, cur + 1));
     else if (dir === 'next') { generateReply(f.contact, { swipeOf: id, onUpdate: render }); return; }
     render();
 }
@@ -273,8 +286,13 @@ export function createPhoneUI() {
         const id = idOf(e);
         const text = String($(e.target).closest('.npcbp-msg').find('.npcbp-inline-edit').val() || '').trim();
         updateMessage(id, (x) => {
-            if (x.imageText && !x.text) x.imageText = text;
-            else { x.text = text; if (Array.isArray(x.swipes)) x.swipes[x.swipeId || 0] = text; }
+            if (x.imageText && !x.text) {
+                x.imageText = text;
+                if (Array.isArray(x.swipeImages)) x.swipeImages[x.swipeId || 0] = text;
+            } else {
+                x.text = text;
+                if (Array.isArray(x.swipes)) x.swipes[x.swipeId || 0] = text;
+            }
         });
         ui.editing = null;
         render();

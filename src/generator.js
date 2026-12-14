@@ -7,7 +7,7 @@ import { ctx } from './host.js';
 import { USER, contactInfo, displayName } from './contacts.js';
 import { DEFAULT_SYSTEM_PROMPT, settings } from './settings.js';
 import { stripMobileHistory } from './history.js';
-import { appendMessage, findMessage, threadOf, updateMessage } from './storage.js';
+import { appendMessage, findMessage, store, threadOf, updateMessage } from './storage.js';
 import { isViewing, notifyIncoming } from './notify.js';
 
 let generating = false;
@@ -38,24 +38,52 @@ export function parseReplyImageTag(raw) {
     return { text, imageText };
 }
 
+function formatMessageBody(m) {
+    if (m?.imageText) return `[Sent an image: ${m.imageText}]${m.text ? ` ${m.text}` : ''}`;
+    return m?.text || (m?.image ? '[Sent an image]' : '');
+}
+
 /** The prompt for a reply from `contact`, given the thread's messages up to the reply. */
-export function buildPrompt(contact, messages) {
+export function buildPrompt(contact, messages, { regenerate = null, maxChatIndex = null } = {}) {
     const c = ctx();
     const name = displayName(contact);
+    const user = displayName(USER);
     const count = Math.max(0, Number(settings().contextCount) || 0);
+    const allChat = Array.isArray(c.chat) ? c.chat : [];
+    const scopedChat = Number.isInteger(maxChatIndex) ? allChat.slice(0, Math.max(0, maxChatIndex)) : allChat;
     const recent = count
-        ? (c.chat || []).filter(m => !m.is_system).slice(-count)
-            .map(m => `${m.name || (m.is_user ? displayName(USER) : c.name2)}: ${stripMobileHistory(m.mes)}`)
+        ? scopedChat.filter(m => !m.is_system).slice(-count)
+            .map(m => `${m.name || (m.is_user ? user : c.name2)}: ${stripMobileHistory(m.mes)}`)
             .filter(l => !/:\s*$/.test(l)).join('\n')
         : '';
     const info = contactInfo(contact);
-    const lineOf = (m) => {
-        const who = displayName(m.from, m.name);
-        if (m.imageText) return `${who}: [Sent an image: ${m.imageText}]${m.text ? ` ${m.text}` : ''}`;
-        return `${who}: ${m.text || (m.image ? '[Sent an image]' : '')}`;
-    };
+    const lineOf = (m) => `${displayName(m.from, m.name)}: ${formatMessageBody(m)}`;
     const thread = messages.map(lineOf).join('\n');
-    return `${systemPrompt(contact)}\n\n${info ? `${info}\n` : ''}--- RECENT IN-PERSON CONTEXT (Background only) ---\n${recent || '(None)'}\n\n--- ACTIVE PHONE TEXT THREAD (Reply directly to the latest text below) ---\n${thread}\n${name}:`;
+
+    let header;
+    let body = thread;
+    let regenNote = '';
+    if (regenerate) {
+        const prev = formatMessageBody(regenerate).replace(/\s+/g, ' ').trim();
+        if (!messages.length) {
+            header = `--- ACTIVE PHONE TEXT THREAD (Write a fresh alternative version of ${name}'s opening text to ${user}) ---`;
+            body = '(No prior texts yet — this is the very first message in the thread.)';
+            regenNote = prev
+                ? `\n[REGENERATING PREVIOUS MESSAGE: Replace ${name}'s previous draft ("${prev}") with a different take on this SAME opening beat. Do NOT continue the conversation, do NOT reply to the previous draft, and do NOT act as if ${name} already texted and got no answer.]`
+                : `\n[REGENERATING PREVIOUS MESSAGE: Write a fresh opening text from ${name}. Do NOT act as if ${name} already texted and got no answer.]`;
+        } else {
+            header = `--- ACTIVE PHONE TEXT THREAD (Write a fresh alternative version of ${name}'s next text in reply to the thread below) ---`;
+            regenNote = prev
+                ? `\n[REGENERATING PREVIOUS MESSAGE: Replace ${name}'s previous draft ("${prev}") with a different take on this SAME beat in reply to the thread above. Do NOT continue past the previous draft or act as if it was already sent.]`
+                : `\n[REGENERATING PREVIOUS MESSAGE: Write a different alternative reply to the thread above. Do NOT continue past the previous reply.]`;
+        }
+    } else if (!messages.length) {
+        header = `--- ACTIVE PHONE TEXT THREAD (Write ${name}'s opening text message to ${user}) ---`;
+    } else {
+        header = '--- ACTIVE PHONE TEXT THREAD (Reply directly to the latest text below) ---';
+    }
+
+    return `${systemPrompt(contact)}\n\n${info ? `${info}\n` : ''}--- RECENT IN-PERSON CONTEXT (Background only) ---\n${recent || '(None)'}\n\n${header}\n${body}${regenNote}\n${name}:`;
 }
 
 /**
@@ -67,11 +95,24 @@ export async function generateReply(contact, { swipeOf = null, onUpdate = null }
     const c = ctx();
     const list = threadOf(contact) || [];
     let upTo = list.length;
-    if (swipeOf !== null) { const f = findMessage(swipeOf); if (!f) return; upTo = f.index; }
+    let regenerate = null;
+    let maxChatIndex = null;
+    if (swipeOf !== null) {
+        const f = findMessage(swipeOf);
+        if (!f) return;
+        upTo = f.index;
+        regenerate = { text: f.msg.text || '', imageText: f.msg.imageText || '' };
+        if (f.msg.src && Number.isInteger(f.msg.src.idx)) {
+            maxChatIndex = f.msg.src.idx > 0 ? f.msg.src.idx : 1;
+        } else if ((store()?.seed?.ids || []).includes(f.msg.id)) {
+            const firstUser = (c.chat || []).findIndex(m => m?.is_user);
+            if (firstUser > 0) maxChatIndex = firstUser;
+        }
+    }
     generating = true;
     busy(true);
     try {
-        const prompt = buildPrompt(contact, list.slice(0, upTo));
+        const prompt = buildPrompt(contact, list.slice(0, upTo), { regenerate, maxChatIndex });
         const user = displayName(USER);
         const reply = await c.generateRaw({ prompt, systemPrompt: '', stopStrings: [`\n${user}:`, '\nUser:'] });
         let raw = String(reply || '').trim();
@@ -83,7 +124,15 @@ export async function generateReply(contact, { swipeOf = null, onUpdate = null }
         if (!text && !imageText) return;
         if (swipeOf !== null) {
             updateMessage(swipeOf, (m) => {
-                m.swipes = Array.isArray(m.swipes) ? m.swipes : [m.text];
+                m.swipes = Array.isArray(m.swipes) ? m.swipes : [m.text || ''];
+                const hadImages = Array.isArray(m.swipeImages) || !!m.imageText || !!imageText;
+                if (hadImages) {
+                    if (!Array.isArray(m.swipeImages)) {
+                        m.swipeImages = m.swipes.map((_, i) => (i === (m.swipeId || 0) ? (m.imageText || '') : ''));
+                    }
+                    while (m.swipeImages.length < m.swipes.length) m.swipeImages.push('');
+                    m.swipeImages.push(imageText || '');
+                }
                 m.swipes.push(text);
                 m.swipeId = m.swipes.length - 1;
                 m.text = text;
@@ -91,7 +140,15 @@ export async function generateReply(contact, { swipeOf = null, onUpdate = null }
                 else delete m.imageText;
             });
         } else {
-            appendMessage(contact, { from: contact, text, imageText, swipes: [text], swipeId: 0, unread: !isViewing(contact) });
+            appendMessage(contact, {
+                from: contact,
+                text,
+                imageText,
+                swipes: [text],
+                ...(imageText ? { swipeImages: [imageText] } : {}),
+                swipeId: 0,
+                unread: !isViewing(contact),
+            });
             notifyIncoming(contact, [{ text, imageText }]);
         }
         onUpdate?.();

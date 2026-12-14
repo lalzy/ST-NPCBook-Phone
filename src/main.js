@@ -22,8 +22,18 @@ const contactsForPrompt = () => chatContacts().map(c => (c.id === displayName(c.
  */
 function takeReplyTexts(text, { messageIndex, swipeId }) {
     const { threads, cleaned } = extractReplyTexts(text, api.util.extractJsonKey, api.util?.parseJson);
-    if (!threads.length) return cleaned !== text ? cleaned : undefined;
     const src = { idx: messageIndex, swipe: swipeId ?? 0 };
+    if (!threads.length) {
+        if (dropStaleReplyTexts(src)) {
+            const msg = ctx().chat?.[messageIndex];
+            if (msg?.extra?.[META_KEY]) delete msg.extra[META_KEY].texts;
+            if (Array.isArray(msg?.swipe_info) && msg.swipe_info[src.swipe]?.extra?.[META_KEY]) {
+                delete msg.swipe_info[src.swipe].extra[META_KEY].texts;
+            }
+            setTimeout(() => { if (isOpen()) render(); refreshBadges(); }, 0);
+        }
+        return cleaned !== text ? cleaned : undefined;
+    }
     const kept = [];
     for (const t of threads) {
         for (const m of t.messages) {
@@ -34,10 +44,10 @@ function takeReplyTexts(text, { messageIndex, swipeId }) {
         }
     }
     // Swiped or regenerated: this swipe's earlier texts go first.
-    dropStaleReplyTexts();
+    dropStaleReplyTexts(src);
     const byContact = new Map();
     for (const k of kept) {
-        appendMessage(k.contact, { ...k, swipes: [k.text], swipeId: 0, src, unread: true });
+        appendMessage(k.contact, { ...k, swipes: [k.text || ''], ...(k.imageText ? { swipeImages: [k.imageText] } : {}), swipeId: 0, src, unread: true });
         if (!byContact.has(k.contact)) byContact.set(k.contact, []);
         byContact.get(k.contact).push(k);
     }
