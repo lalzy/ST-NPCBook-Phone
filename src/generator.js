@@ -4,7 +4,7 @@
 //   Lily:
 
 import { api, ctx } from './host.js';
-import { USER, contactInfo, contactStateInfo, displayName } from './contacts.js';
+import { MAIN, USER, contactInfo, contactStateInfo, displayName } from './contacts.js';
 import { DEFAULT_SYSTEM_PROMPT, settings } from './settings.js';
 import { stripMobileHistory } from './history.js';
 import { computePhoneScene } from './phoneState.js';
@@ -27,6 +27,20 @@ function systemPrompt(contact) {
     const text = String(raw).replace(/\{\{char\}\}/gi, displayName(contact));
     const sub = typeof c.substituteParams === 'function' ? c.substituteParams(text) : text;
     return sub.replace(/\{\{user\}\}/gi, displayName(USER));
+}
+
+/** Strip a hidden `<thought>...</thought>` (or `<think>...</think>`) reasoning block before displaying the SMS. */
+export function parseReplyThoughtTag(raw) {
+    const src = String(raw || '').trim();
+    let cleaned = src;
+    const thoughts = [];
+    cleaned = cleaned.replace(/<(thought|think)\b[^>]*>([\s\S]*?)<\/\1>/gi, (_, _tag, body) => {
+        if (body && body.trim()) thoughts.push(body.trim());
+        return '';
+    });
+    // Handle truncated unclosed <thought> only if there is nothing else after it? No, only strip closed blocks so we never erase the whole reply.
+    cleaned = cleaned.replace(/\n{3,}/g, '\n\n').trim();
+    return { cleaned, thought: thoughts.join('\n') };
 }
 
 /**
@@ -72,26 +86,36 @@ function formatMessageBody(m) {
     return m?.text || (m?.image ? '[Sent an image]' : '');
 }
 
+let lastSentPrompt = null;
+export const getLastSentPrompt = () => lastSentPrompt;
+
 /**
  * Build the `system` prompt sent to `generateRaw` (mirrors SillyTavern's Prompt Manager top block):
- * Phone system prompt → Story Scenario → Current Character Sheet (<char>) → Tracking Rules.
+ * Phone system prompt → Main Card Description/Personality/Scenario → User Persona → Current Character Sheet (<char>) → Tracking Rules.
  */
 export function buildSystemPrompt(contact, { scene = null } = {}) {
     const c = ctx();
     const name = displayName(contact);
+    const user = displayName(USER);
+    const sub = (t) => (typeof c.substituteParams === 'function' ? c.substituteParams(t) : t);
     const parts = [systemPrompt(contact)];
 
-    // Include the active character card's scenario (if any) so the premise is never lost past contextCount.
+    // Include the active SillyTavern character card's description, personality, and scenario (mirrors Prompt Manager).
     const ch = !c.groupId ? c.characters?.[c.characterId] : null;
-    const rawScenario = String(ch?.scenario || '').trim();
-    const scenario = rawScenario
-        ? (typeof c.substituteParams === 'function' ? c.substituteParams(rawScenario) : rawScenario)
-        : '';
-    if (scenario) parts.push(`--- STORY SCENARIO ---\n${scenario}`);
+    const cardParts = [
+        ch?.description && String(ch.description).trim() ? sub(String(ch.description).trim()) : '',
+        ch?.personality && String(ch.personality).trim() ? `Personality: ${sub(String(ch.personality).trim())}` : '',
+        ch?.scenario && String(ch.scenario).trim() ? `Scenario: ${sub(String(ch.scenario).trim())}` : '',
+    ].filter(Boolean);
+    if (cardParts.length) parts.push(`--- STORY / CARD CONTEXT ---\n${cardParts.join('\n')}`);
+
+    // Include the user's Persona description (who {{user}} is in this story, e.g. "Lily's neighbor").
+    const rawPersona = String(c.powerUserSettings?.persona_description || '').trim();
+    if (rawPersona) parts.push(`--- PERSONA (${user}) ---\n${sub(rawPersona)}`);
 
     const liveState = contactStateInfo(contact, scene);
     const info = liveState.startsWith('<char') ? '' : contactInfo(contact);
-    if (info) parts.push(info);
+    if (info && contact !== MAIN) parts.push(info);
     if (liveState) {
         const trackingRules = typeof api.buildTrackingRules === 'function'
             ? api.buildTrackingRules({ excludeExtIds: ['phone'] })
@@ -103,6 +127,10 @@ export function buildSystemPrompt(contact, { scene = null } = {}) {
             + (trackingRules ? `\n\nTracking Rules (same format as main chat, inside <state>{...}</state>):\n${trackingRules}` : ''),
         );
     }
+
+    parts.push(
+        `INTERNAL REACTION STEP (mandatory, hidden from ${user}): Before writing ${name}'s text message, ALWAYS start with <thought>...</thought> (1–2 sentences, stripped before display). Inside <thought>, check: (1) who ${user} actually is to ${name} and what the latest message reveals against the main story and ${name}'s loyalties/boundaries/life; (2) what ${name}'s genuine, psychologically realistic reaction is right now (never default to agreeing or keeping an earlier affectionate tone if the truth just broke). Then write ONLY ${name}'s text message after </thought>.`,
+    );
 
     return parts.filter(Boolean).join('\n\n');
 }
@@ -211,9 +239,13 @@ export async function generateReply(contact, { swipeOf = null, onUpdate = null }
         const { scene: phoneScene } = computePhoneScene({ beforeId: swipeOf });
         const sysPrompt = buildSystemPrompt(contact, { scene: phoneScene });
         const promptMessages = buildPromptMessages(contact, prior, { regenerate, maxChatIndex });
+        lastSentPrompt = { contact, systemPrompt: sysPrompt, prompt: promptMessages };
         const user = displayName(USER);
         const reply = await c.generateRaw({ prompt: promptMessages, systemPrompt: sysPrompt, stopStrings: [`\n${user}:`, '\nUser:'] });
         let raw = String(reply || '').trim();
+        const { cleaned: noThought, thought } = parseReplyThoughtTag(raw);
+        if (thought && lastSentPrompt) lastSentPrompt.thought = thought;
+        raw = noThought;
         // A reply that starts with the contact's own name tag.
         const tag = `${displayName(contact)}:`;
         if (raw.startsWith(tag)) raw = raw.slice(tag.length).trim();

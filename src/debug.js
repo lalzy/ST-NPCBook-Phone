@@ -3,6 +3,7 @@
 
 import { ctx, esc } from './host.js';
 import { extractPhone, forceSeed, resolveThreads } from './greeting.js';
+import { getLastSentPrompt } from './generator.js';
 
 const box = () => document.getElementById('npcbp-debug-box');
 const chat = () => (Array.isArray(ctx().chat) ? ctx().chat : []);
@@ -50,12 +51,26 @@ function forceParse(onAfter) {
     onAfter?.();
 }
 
+function showLastPrompt() {
+    const last = getLastSentPrompt();
+    const out = $('#npcbp-debug-output');
+    if (!last) { out.text('No phone reply has been generated yet in this session.'); return; }
+    const formatted = [
+        `=== SYSTEM PROMPT (contact: ${last.contact}) ===`,
+        last.systemPrompt || '(empty)',
+        '',
+        '=== MESSAGES ARRAY ===',
+        ...(Array.isArray(last.prompt) ? last.prompt.map((m, i) => `[#${i} role=${m.role}]\n${m.content}`) : [String(last.prompt ?? '')]),
+    ].join('\n\n');
+    out.text(formatted);
+}
+
 export function openDebugBox(onAfter) {
     if (!box()) createDebugBox(onAfter);
     box().classList.remove('hidden');
     fillSelect();
     loadSelected();
-    $('#npcbp-debug-output').text('Click "Force Parse" to read this message\'s "phone" block.');
+    $('#npcbp-debug-output').text('Click "Force Parse" to read this message\'s "phone" block, or "Last Prompt" to inspect the last phone LLM request.');
 }
 
 export function createDebugBox(onAfter) {
@@ -64,14 +79,15 @@ export function createDebugBox(onAfter) {
     el.id = 'npcbp-debug-box';
     el.className = 'hidden';
     el.innerHTML = `
-        <div id="npcbp-debug-header"><span>Phone parser debug &amp; Force Parse</span><button type="button" id="npcbp-debug-close" title="Close">✕</button></div>
+        <div id="npcbp-debug-header"><span>Phone debug</span><button type="button" id="npcbp-debug-close" title="Close">✕</button></div>
         <div id="npcbp-debug-body">
-            <div class="npcbp-debug-controls"><select id="npcbp-debug-msg" title="Chat message"></select><button type="button" id="npcbp-force-parse">Force Parse</button></div>
+            <div class="npcbp-debug-controls"><select id="npcbp-debug-msg" title="Chat message"></select><button type="button" id="npcbp-force-parse">Force Parse</button><button type="button" id="npcbp-last-prompt">Last Prompt</button></div>
             <div><div class="npcbp-debug-label">Message text (editable test input):</div><textarea id="npcbp-debug-input" class="npcbp-debug-textarea"></textarea></div>
-            <div><div class="npcbp-debug-label">Parser result:</div><pre id="npcbp-debug-output" class="npcbp-debug-output"></pre></div>
+            <div><div class="npcbp-debug-label">Output:</div><pre id="npcbp-debug-output" class="npcbp-debug-output"></pre></div>
         </div>`;
     document.body.appendChild(el);
     $(el).on('click', '#npcbp-debug-close', () => el.classList.add('hidden'));
     $(el).on('change', '#npcbp-debug-msg', loadSelected);
     $(el).on('click', '#npcbp-force-parse', () => forceParse(onAfter));
+    $(el).on('click', '#npcbp-last-prompt', showLastPrompt);
 }
