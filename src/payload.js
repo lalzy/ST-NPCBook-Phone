@@ -77,8 +77,10 @@ export function readRawValue(raw, parseJson = null) {
 const lc = (o) => Object.fromEntries(Object.entries(o || {}).map(([k, v]) => [String(k).toLowerCase().replace(/[-\s]/g, '_'), v]));
 const SENDER_KEYS = ['id', 'name', 'from', 'sender', 'who'];
 const TEXT_KEYS = ['content', 'text', 'message', 'msg', 'body'];
+const IMAGE_TEXT_KEYS = ['image_text', 'imagetext', 'photo_text', 'phototext', 'image_description', 'photo_description', 'img_text'];
 const CONTACT_KEYS = ['contact', 'with', 'to', 'chat_with', 'thread'];
 const USER_WORDS = new Set(['user', '{{user}}', 'you', 'me', 'persona']);
+const isImageUrl = (s) => /^(?:https?:\/\/|\/|data:image\/|blob:)/i.test(s) || /\.(?:png|jpe?g|webp|gif|avif|svg)(?:\?.*)?$/i.test(s);
 const pick = (o, keys) => { for (const k of keys) if (o[k] !== undefined && o[k] !== null && String(o[k]).trim() !== '') return String(o[k]).trim(); return ''; };
 
 function readMessages(list) {
@@ -89,10 +91,15 @@ function readMessages(list) {
         const o = lc(x);
         const ref = pick(o, SENDER_KEYS);
         const text = pick(o, TEXT_KEYS);
-        const image = pick(o, ['image', 'img', 'picture', 'photo']);
+        let imageText = pick(o, IMAGE_TEXT_KEYS);
+        let image = pick(o, ['image', 'img', 'picture', 'photo']);
+        if (image && !isImageUrl(image)) {
+            if (!imageText) imageText = image;
+            image = '';
+        }
         const to = pick(o, CONTACT_KEYS);
-        if (!ref || (!text && !image)) continue;
-        out.push({ ref, text, ...(image ? { image } : {}), ...(to ? { to } : {}) });
+        if (!ref || (!text && !image && !imageText)) continue;
+        out.push({ ref, text, ...(image ? { image } : {}), ...(imageText ? { imageText } : {}), ...(to ? { to } : {}) });
     }
     return out;
 }

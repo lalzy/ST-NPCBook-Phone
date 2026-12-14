@@ -30,7 +30,7 @@ function takeReplyTexts(text, { messageIndex, swipeId }) {
             const from = resolveContact(m.ref);
             if (from === USER) continue; // the AI does not write your texts
             const contact = (t.contact && resolveContact(t.contact) !== USER ? resolveContact(t.contact) : null) || from || m.ref;
-            kept.push({ contact, from: from || m.ref, text: m.text, ...(m.image ? { image: m.image } : {}), ...(from ? {} : { name: m.ref }) });
+            kept.push({ contact, from: from || m.ref, text: m.text, ...(m.image ? { image: m.image } : {}), ...(m.imageText ? { imageText: m.imageText } : {}), ...(from ? {} : { name: m.ref }) });
         }
     }
     // Swiped or regenerated: this swipe's earlier texts go first.

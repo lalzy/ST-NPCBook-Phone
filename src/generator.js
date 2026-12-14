@@ -28,6 +28,16 @@ function systemPrompt(contact) {
     return sub.replace(/\{\{user\}\}/gi, displayName(USER));
 }
 
+/** Parse an LLM phone reply for an optional `[IMAGE: description]` tag. */
+export function parseReplyImageTag(raw) {
+    const src = String(raw || '').trim();
+    const m = src.match(/\[\s*(?:image|photo|img|pic|picture)\s*:\s*([^\]]+)\]/i);
+    if (!m) return { text: src, imageText: '' };
+    const imageText = m[1].trim();
+    const text = src.replace(m[0], '').replace(/\n{3,}/g, '\n\n').trim();
+    return { text, imageText };
+}
+
 /** The prompt for a reply from `contact`, given the thread's messages up to the reply. */
 export function buildPrompt(contact, messages) {
     const c = ctx();
@@ -39,7 +49,12 @@ export function buildPrompt(contact, messages) {
             .filter(l => !/:\s*$/.test(l)).join('\n')
         : '';
     const info = contactInfo(contact);
-    const thread = messages.map(m => `${displayName(m.from, m.name)}: ${m.text || (m.image ? '[Sent an image]' : '')}`).join('\n');
+    const lineOf = (m) => {
+        const who = displayName(m.from, m.name);
+        if (m.imageText) return `${who}: [Sent an image: ${m.imageText}]${m.text ? ` ${m.text}` : ''}`;
+        return `${who}: ${m.text || (m.image ? '[Sent an image]' : '')}`;
+    };
+    const thread = messages.map(lineOf).join('\n');
     return `${systemPrompt(contact)}\n\n${info ? `${info}\n` : ''}--- RECENT IN-PERSON CONTEXT (Background only) ---\n${recent || '(None)'}\n\n--- ACTIVE PHONE TEXT THREAD (Reply directly to the latest text below) ---\n${thread}\n${name}:`;
 }
 
@@ -59,21 +74,25 @@ export async function generateReply(contact, { swipeOf = null, onUpdate = null }
         const prompt = buildPrompt(contact, list.slice(0, upTo));
         const user = displayName(USER);
         const reply = await c.generateRaw({ prompt, systemPrompt: '', stopStrings: [`\n${user}:`, '\nUser:'] });
-        let text = String(reply || '').trim();
+        let raw = String(reply || '').trim();
         // A reply that starts with the contact's own name tag.
         const tag = `${displayName(contact)}:`;
-        if (text.startsWith(tag)) text = text.slice(tag.length).trim();
-        if (!text) return;
+        if (raw.startsWith(tag)) raw = raw.slice(tag.length).trim();
+        if (!raw) return;
+        const { text, imageText } = parseReplyImageTag(raw);
+        if (!text && !imageText) return;
         if (swipeOf !== null) {
             updateMessage(swipeOf, (m) => {
                 m.swipes = Array.isArray(m.swipes) ? m.swipes : [m.text];
                 m.swipes.push(text);
                 m.swipeId = m.swipes.length - 1;
                 m.text = text;
+                if (imageText) m.imageText = imageText;
+                else delete m.imageText;
             });
         } else {
-            appendMessage(contact, { from: contact, text, swipes: [text], swipeId: 0, unread: !isViewing(contact) });
-            notifyIncoming(contact, [{ text }]);
+            appendMessage(contact, { from: contact, text, imageText, swipes: [text], swipeId: 0, unread: !isViewing(contact) });
+            notifyIncoming(contact, [{ text, imageText }]);
         }
         onUpdate?.();
     } catch (e) {

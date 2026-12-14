@@ -577,3 +577,37 @@
 .npcbp-banner b { font-size: 12px; color: #fff; }
 .npcbp-banner span { font-size: 12px; color: #d0d0dc; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 @keyframes npcbp-drop { from { transform: translateY(-10px); opacity: 0; } to { transform: none; opacity: 1; } }
+
+/* Text-described image attachment card inside a phone bubble + active camera mode toggle. */
+#npcbp-img.active {
+    background: #0b84fe;
+    color: #fff;
+    box-shadow: 0 0 0 2px rgba(11, 132, 254, 0.35);
+}
+.npcbp-imgtext {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    padding: 7px 9px;
+    border-radius: 10px;
+    background: rgba(0, 0, 0, 0.24);
+    border: 1px dashed rgba(255, 255, 255, 0.28);
+    margin-bottom: 4px;
+}
+.npcbp-msg.npcbp-has-imgtext > .npcbp-imgtext:last-of-type { margin-bottom: 0; }
+.npcbp-imgtext-hd {
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    opacity: 0.8;
+    display: flex;
+    align-items: center;
+    gap: 5px;
+}
+.npcbp-imgtext-body {
+    font-size: 12.5px;
+    font-style: italic;
+    line-height: 1.35;
+    white-space: pre-wrap;
+}

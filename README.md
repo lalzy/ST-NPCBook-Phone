@@ -60,10 +60,12 @@ U5 -- Contains UM3+AM3 mobile log.
 
 ## Starting a chat with a phone message
 
-You can start the scene with a new phone message by adding an Json at the top (if you already have a JSON from NPCBook just add the data to it):
+You can start the scene with a new phone message by adding an Json at the top (if you already have a JSON from NPCBook just add the data to it).
+Note that image-text is an text-description of what an image would contain, and not an actual image or image generation
+
 ````
 ```json
-"phone":[{"from": "seraphina", "text":"Hello!"}, {"open":true}]
+"phone":[{"from": "seraphina", "text":"Hello!", "image-text":"picture of a tree"}, {"open":true}]
 ```
 ````
 

@@ -102,12 +102,13 @@ export function threadList() {
 }
 
 /** Add a message to a contact's thread. `from` is an id ('user' or the sender's id). Returns the stored message. */
-export function appendMessage(contact, { from, text = '', image = null, swipes = null, swipeId = null, name = '', src = null, unread = false }) {
+export function appendMessage(contact, { from, text = '', image = null, imageText = '', swipes = null, swipeId = null, name = '', src = null, unread = false }) {
     const s = store();
     if (!s || !contact) return null;
     const list = threadOf(contact, true);
     const e = { id: s.nextId++, from, text };
     if (image) e.image = image;
+    if (imageText) e.imageText = imageText;
     if (Array.isArray(swipes)) e.swipes = [...swipes];
     if (typeof swipeId === 'number') e.swipeId = swipeId;
     if (name) e.name = name;
@@ -281,7 +282,7 @@ export function applySeed(threads, key) {
     const ids = [];
     for (const t of threads || []) {
         for (const m of t.messages || []) {
-            const e = appendMessage(t.contact, { from: m.from, text: m.text, image: m.image, name: m.name, unread: !!m.unread, ...(m.from !== USER ? { swipes: [m.text], swipeId: 0 } : {}) });
+            const e = appendMessage(t.contact, { from: m.from, text: m.text, image: m.image, imageText: m.imageText, name: m.name, unread: !!m.unread, ...(m.from !== USER && !m.imageText ? { swipes: [m.text], swipeId: 0 } : {}) });
             if (e) ids.push(e.id);
         }
     }

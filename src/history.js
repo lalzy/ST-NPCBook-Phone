@@ -19,6 +19,11 @@ export function formatMobileHistory(messages) {
     return [...groups.entries()].map(([contact, list]) => {
         const nodes = list.map((m) => {
             const name = xa(displayName(m.from, m.name));
+            if (m.imageText) {
+                const imgAttr = ` image-text="${xa(m.imageText)}"`;
+                const txtAttr = m.text ? ` content="${xa(m.text)}"` : '';
+                return `<sender name="${name}"${imgAttr}${txtAttr}/>`;
+            }
             const content = xa(m.text || (m.image ? '[Sent an image]' : ''));
             return `<sender name="${name}" content="${content}"/>`;
         }).join('');

@@ -10,9 +10,27 @@ CRITICAL RULES:
 1. Output ONLY direct text messages.
 2. NEVER write narration, physical actions, asterisks (*walks over*), scene descriptions, or dialogue tags.
 3. Write naturally like real mobile texting: use casual phrasing, abbreviations, reactions, and emojis where appropriate for your character.
-4. Keep replies concise and punchy like real SMS/chat messages.`;
+4. Keep replies concise and punchy like real SMS/chat messages.
+5. To send a photo/image (as a text description, never a URL), write [IMAGE: brief description of what the photo shows] on its own line (optionally followed by a short caption). Messages marked [Sent an image: ...] are photos sent to you, not spoken text.`;
 
 export const DEFAULT_LLM_RULE = `Phone:
+- [[USER]] has a smartphone, and the characters can text [[USER]]. When it makes sense in the story that a character sends [[USER]] a text message right now (they are somewhere else, it is private, or texting is simply what they would do), add a phone block after your reply, outside the <npcs> block:
+<phone>{"messages": [{"id": "<character id>", "content": "<the text>"}]}</phone>
+- To send a photo/image (as a text description, never a URL), use "image-text" instead of (or alongside) "content", e.g. <phone>{"messages": [{"id": "<character id>", "image-text": "A casual selfie in the rain, hair wet and grinning.", "content": "Forgot my umbrella lol"}]}</phone>
+- In <mobile-history>, messages with image-text="..." are photos sent as text descriptions, while content="..." is normal typed text.
+- "id" is the sender's id as in Known NPCs. One entry per text; several texts or senders may be in one block. Write the texts like real SMS: short, casual, in the character's own voice.
+- Only texts sent now, in this reply. Never repeat texts that are already in <mobile-history>, and never write texts from [[USER]]. No block when nobody texts.
+- People who can text: [[PHONE_CONTACTS]]`;
+
+const OLD_SYSTEM_PROMPT = `[PHONE MODE ACTIVE]
+You are currently texting {{user}} via smartphone messenger.
+CRITICAL RULES:
+1. Output ONLY direct text messages.
+2. NEVER write narration, physical actions, asterisks (*walks over*), scene descriptions, or dialogue tags.
+3. Write naturally like real mobile texting: use casual phrasing, abbreviations, reactions, and emojis where appropriate for your character.
+4. Keep replies concise and punchy like real SMS/chat messages.`;
+
+const OLD_LLM_RULE = `Phone:
 - [[USER]] has a smartphone, and the characters can text [[USER]]. When it makes sense in the story that a character sends [[USER]] a text message right now (they are somewhere else, it is private, or texting is simply what they would do), add a phone block after your reply, outside the <npcs> block:
 <phone>{"messages": [{"id": "<character id>", "content": "<the text>"}]}</phone>
 - "id" is the sender's id as in Known NPCs. One entry per text; several texts or senders may be in one block. Write the texts like real SMS: short, casual, in the character's own voice.
@@ -45,6 +63,8 @@ export function settings() {
     }
     const s = es[MODULE];
     for (const [k, v] of Object.entries(DEFAULTS)) if (s[k] === undefined) s[k] = structuredClone(v);
+    if (typeof s.systemPrompt === 'string' && s.systemPrompt.trim() === OLD_SYSTEM_PROMPT.trim()) s.systemPrompt = DEFAULT_SYSTEM_PROMPT;
+    if (typeof s.llmRule === 'string' && s.llmRule.trim() === OLD_LLM_RULE.trim()) s.llmRule = DEFAULT_LLM_RULE;
     return s;
 }
 
@@ -77,7 +97,7 @@ export function mountSettings(onChange) {
                     <label class="checkbox_label"><input type="checkbox" data-k="notify"> Pop-up when a text arrives</label>
                     <label class="checkbox_label"><input type="checkbox" data-k="llmTexts"> The AI can send texts <i class="fa-solid fa-circle-info" title="Adds the phone rule to NPC Book's tracking instructions: the AI may end a reply with a &lt;phone&gt; JSON block when a character texts you. The block is removed from the reply and the texts land on the phone."></i></label>
                     <div class="menu_button" data-prompt="llmRule" style="width:fit-content"><i class="fa-solid fa-pen-to-square"></i> AI phone rule</div>
-                    <label class="checkbox_label"><input type="checkbox" data-k="imgEnabled"> Image generation button <i class="fa-solid fa-circle-info" title="A camera button in the phone that sends a photo from the contact, made with SillyTavern's image generation (/sd)."></i></label>
+                    <label class="checkbox_label"><input type="checkbox" data-k="imgEnabled"> Send image (text description) button <i class="fa-solid fa-circle-info" title="A camera button in the phone that lets you send your message as an image description instead of a normal text."></i></label>
                     <label><small>Phone system prompt <i class="fa-solid fa-circle-info" title="Used only for phone replies (it does not go through the Prompt Manager). {{char}} is the contact you are texting, {{user}} is you."></i></small>
                         <textarea data-k="systemPrompt" class="text_pole textarea_compact" rows="6"></textarea>
                     </label>

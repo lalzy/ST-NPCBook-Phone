@@ -6,10 +6,10 @@ import { MAIN, USER, avatarFor, chatContacts, displayName } from './contacts.js'
 import { settings } from './settings.js';
 import { appendMessage, deleteMessage, deleteThread, findMessage, markRead, reconcileWithChat, store, threadList, threadOf, totalUnread, unreadCounts, updateMessage } from './storage.js';
 import { onBannerClick, refreshBadges, setViewing } from './notify.js';
-import { generatePhoto, generateReply, isGenerating } from './generator.js';
+import { generateReply, isGenerating } from './generator.js';
 import { createDebugBox, openDebugBox } from './debug.js';
 
-const ui = { contact: null, editing: null };
+const ui = { contact: null, editing: null, imageMode: false };
 
 const modal = () => document.getElementById('npcbp-modal');
 export const isOpen = () => !!modal() && !modal().classList.contains('hidden');
@@ -54,7 +54,12 @@ function makeDraggable(m, handle) {
 
 // ── Drawing ──────────────────────────────────────────────────────────────────
 
-const preview = (m) => (m ? `${m.from === USER ? 'You: ' : ''}${m.text || (m.image ? '📷 Photo' : '')}` : '');
+const preview = (m) => {
+    if (!m) return '';
+    const who = m.from === USER ? 'You: ' : '';
+    if (m.imageText) return `${who}📷 ${m.imageText}${m.text ? ` — ${m.text}` : ''}`;
+    return `${who}${m.text || (m.image ? '📷 Photo' : '')}`;
+};
 
 /**
  * The contact list: one row per person, like a phone's messages app. Conversations with unread texts first (with a count),
@@ -89,9 +94,10 @@ function renderContacts() {
 
 function bubble(m, index, contact) {
     const mine = m.from === USER;
-    const el = $(`<div class="npcbp-msg ${mine ? 'user' : 'char'}" data-id="${m.id}"></div>`);
+    const el = $(`<div class="npcbp-msg ${mine ? 'user' : 'char'}${m.imageText ? ' npcbp-has-imgtext' : ''}" data-id="${m.id}"></div>`);
     if (ui.editing === m.id) {
-        const ta = $('<textarea class="npcbp-inline-edit"></textarea>').val(m.text || '').attr('rows', Math.max(2, Math.min(6, Math.ceil((m.text || '').length / 28))));
+        const editVal = m.imageText && !m.text ? m.imageText : (m.text || '');
+        const ta = $('<textarea class="npcbp-inline-edit"></textarea>').val(editVal).attr('rows', Math.max(2, Math.min(6, Math.ceil(editVal.length / 28))));
         const bar = $('<div class="npcbp-edit-bar"><button class="npcbp-edit-cancel">Cancel</button><button class="npcbp-edit-save">Save</button></div>');
         el.append(ta, bar);
         setTimeout(() => ta.trigger('focus'), 0);
@@ -99,6 +105,12 @@ function bubble(m, index, contact) {
     }
     // In a thread, a sender other than you and the contact gets a name line (a greeting can write anyone).
     if (!mine && m.from !== contact) el.append(`<small class="npcbp-from">${esc(displayName(m.from, m.name))}</small>`);
+    if (m.imageText) {
+        const card = $('<div class="npcbp-imgtext"></div>');
+        card.append('<div class="npcbp-imgtext-hd"><i class="fa-solid fa-image"></i> Image</div>');
+        card.append($('<div class="npcbp-imgtext-body"></div>').text(m.imageText));
+        el.append(card);
+    }
     if (m.text) el.append($('<span></span>').text(m.text));
     if (m.image) el.append($('<img alt="">').attr('src', m.image));
     if (!mine && !m.image) {
@@ -108,6 +120,12 @@ function bubble(m, index, contact) {
     }
     el.append('<div class="npcbp-actions"><span data-act="edit" title="Edit">✎</span><span data-act="del" title="Delete">✕</span></div>');
     return el;
+}
+
+function updateComposerMode() {
+    $('#npcbp-img').toggleClass('active', !!ui.imageMode)
+        .attr('title', ui.imageMode ? 'Image description mode ON (click to switch back to text)' : 'Send as image description (click to toggle, or click after typing to send as image)');
+    $('#npcbp-input').attr('placeholder', ui.imageMode ? 'Describe the image you\'re sending...' : 'Text message...');
 }
 
 function renderThread() {
@@ -121,6 +139,7 @@ function renderThread() {
     $('#npcbp-ava').removeClass('hidden').html(avatarFor(contact, 'npcbp-ava-sm'));
     $('#npcbp-footer').removeClass('hidden');
     $('#npcbp-img').toggleClass('hidden', !settings().imgEnabled);
+    updateComposerMode();
     (threadOf(contact) || []).forEach((m, i) => host.append(bubble(m, i, contact)));
     host.scrollTop(host[0].scrollHeight);
 }
@@ -147,15 +166,18 @@ function swipe(id, dir) {
     render();
 }
 
-async function send() {
+async function send({ asImage = false } = {}) {
     if (isGenerating() || !ui.contact) return;
     const input = $('#npcbp-input');
     const text = String(input.val() || '').trim();
     const contact = ui.contact;
+    const sendAsImg = asImage || ui.imageMode;
     if (text) {
         input.val('');
         ui.editing = null;
-        appendMessage(contact, { from: USER, text });
+        ui.imageMode = false;
+        if (sendAsImg) appendMessage(contact, { from: USER, text: '', imageText: text });
+        else appendMessage(contact, { from: USER, text });
         render();
     } else if (!(threadOf(contact) || []).length) return;
     // Empty send: ask for (another) reply to what is there.
@@ -169,12 +191,14 @@ export function openPhone(contact = null) {
     applyLayoutMode();
     reconcileWithChat();
     ui.editing = null;
+    ui.imageMode = false;
     if (contact !== null) ui.contact = contact;
     render();
 }
 
 export function closePhone() {
     ui.editing = null;
+    ui.imageMode = false;
     modal()?.classList.add('hidden');
     setViewing(null, false);
 }
@@ -182,7 +206,7 @@ export function closePhone() {
 export function togglePhone() { if (isOpen()) closePhone(); else openPhone(); }
 
 /** After a chat change: back to the contact list. */
-export function resetView() { ui.contact = null; ui.editing = null; setViewing(null, isOpen()); }
+export function resetView() { ui.contact = null; ui.editing = null; ui.imageMode = false; setViewing(null, isOpen()); }
 
 export function createPhoneUI() {
     if (modal()) return;
@@ -202,7 +226,7 @@ export function createPhoneUI() {
         </div>
         <div id="npcbp-body"></div>
         <div id="npcbp-footer" class="hidden">
-            <button id="npcbp-img" class="npcbp-btn" title="Ask for a photo"><i class="fa-solid fa-camera"></i></button>
+            <button id="npcbp-img" class="npcbp-btn" title="Send as image description"><i class="fa-solid fa-camera"></i></button>
             <textarea id="npcbp-input" rows="1" placeholder="Text message..."></textarea>
             <button id="npcbp-send" class="npcbp-btn" title="Send (empty: ask for a reply)"><i class="fa-solid fa-paper-plane"></i></button>
         </div>`;
@@ -211,14 +235,21 @@ export function createPhoneUI() {
 
     const $m = $(m);
     $m.on('click', '#npcbp-close-tab', closePhone);
-    $m.on('click', '#npcbp-back', () => { ui.contact = null; ui.editing = null; render(); });
+    $m.on('click', '#npcbp-back', () => { ui.contact = null; ui.editing = null; ui.imageMode = false; render(); });
     $m.on('click', '#npcbp-debug', () => openDebugBox(render));
-    $m.on('click', '#npcbp-send', send);
-    $m.on('click', '#npcbp-img', () => generatePhoto(ui.contact, render));
+    $m.on('click', '#npcbp-send', () => send());
+    $m.on('click', '#npcbp-img', () => {
+        const text = String($('#npcbp-input').val() || '').trim();
+        if (text && !ui.imageMode) { send({ asImage: true }); return; }
+        ui.imageMode = !ui.imageMode;
+        updateComposerMode();
+        $('#npcbp-input').trigger('focus');
+    });
     $m.on('keydown', '#npcbp-input', (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); } });
     $m.on('click', '.npcbp-contact', (e) => {
         if ($(e.target).closest('.npcbp-del-thread').length) return;
         ui.contact = String($(e.currentTarget).data('contact'));
+        ui.imageMode = false;
         render();
     });
     $m.on('click', '.npcbp-del-thread', (e) => {
@@ -241,7 +272,10 @@ export function createPhoneUI() {
         e.stopPropagation();
         const id = idOf(e);
         const text = String($(e.target).closest('.npcbp-msg').find('.npcbp-inline-edit').val() || '').trim();
-        updateMessage(id, (x) => { x.text = text; if (Array.isArray(x.swipes)) x.swipes[x.swipeId || 0] = text; });
+        updateMessage(id, (x) => {
+            if (x.imageText && !x.text) x.imageText = text;
+            else { x.text = text; if (Array.isArray(x.swipes)) x.swipes[x.swipeId || 0] = text; }
+        });
         ui.editing = null;
         render();
     });

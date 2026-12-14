@@ -58,7 +58,7 @@ export function notifyIncoming(contact, msgs, { quiet = false } = {}) {
     updateBadges();
     if (quiet || !msgs?.length || isViewing(contact)) return;
     const last = msgs[msgs.length - 1];
-    const text = last.text || (last.image ? '📷 Photo' : '');
+    const text = last.imageText ? `📷 ${last.imageText}${last.text ? ` — ${last.text}` : ''}` : (last.text || (last.image ? '📷 Photo' : ''));
     if (state.open) { banner(contact, text); return; }
     if (!settings().notify) return;
     const more = msgs.length > 1 ? ` (+${msgs.length - 1})` : '';

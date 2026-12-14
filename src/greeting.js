@@ -114,7 +114,7 @@ export function resolveThreads(threads) {
     return (threads || []).map((t) => {
         const msgs = t.messages.map((m) => {
             const id = resolveContact(m.ref);
-            return { from: id || m.ref, text: m.text, unread: id !== USER, ...(m.image ? { image: m.image } : {}), ...(id ? {} : { name: m.ref }) };
+            return { from: id || m.ref, text: m.text, unread: id !== USER, ...(m.image ? { image: m.image } : {}), ...(m.imageText ? { imageText: m.imageText } : {}), ...(id ? {} : { name: m.ref }) };
         });
         let contact = t.contact ? resolveContact(t.contact) || t.contact : '';
         if (!contact || contact === USER) contact = msgs.find(m => m.from !== USER)?.from || (mainCharacter() ? MAIN : '');
