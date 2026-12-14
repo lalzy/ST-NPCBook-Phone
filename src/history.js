@@ -7,6 +7,7 @@
 
 import { ctx, xa } from './host.js';
 import { displayName } from './contacts.js';
+import { commitPhoneStateToMain } from './phoneState.js';
 import { activeCheckpoint, allMessages, recordCheckpoint } from './storage.js';
 
 /** <mobile-history> blocks for messages ([{ ...message, contact }], oldest first), one per contact, in order of first text. */
@@ -31,7 +32,7 @@ export function formatMobileHistory(messages) {
     }).join('');
 }
 
-/** Put the unsent texts in front of your chat message at `index` and remember what was sent. True when it was your message. */
+/** Put the unsent texts in front of your chat message at `index`, commit staged phone state to main chat, and remember what was sent. */
 export function injectAt(index) {
     const chat = ctx().chat;
     if (!Array.isArray(chat) || index < 0 || index >= chat.length) return false;
@@ -40,6 +41,8 @@ export function injectAt(index) {
     const prior = activeCheckpoint(index).lastSentId;
     const unsent = allMessages().filter(m => m.id > prior);
     let last = prior;
+    // Commit staged phone NPC state changes into main-chat state right as the phone log is sent.
+    commitPhoneStateToMain();
     if (unsent.length) {
         const xml = formatMobileHistory(unsent);
         const text = typeof msg.mes === 'string' ? msg.mes : '';

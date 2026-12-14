@@ -1,7 +1,7 @@
 // The phone overlay: a contact list and one conversation at a time. Everything is addressed by id; names and avatars are
 // worked out from the id each time it is drawn.
 
-import { ctx, esc } from './host.js';
+import { api, ctx, esc } from './host.js';
 import { MAIN, USER, avatarFor, chatContacts, displayName } from './contacts.js';
 import { settings } from './settings.js';
 import { appendMessage, deleteMessage, deleteThread, findMessage, markRead, reconcileWithChat, store, threadList, threadOf, totalUnread, unreadCounts, updateMessage } from './storage.js';
@@ -162,6 +162,7 @@ function swipe(id, dir) {
         updateMessage(id, (x) => {
             x.swipes = [x.text || ''];
             if (x.imageText) x.swipeImages = [x.imageText];
+            if (x.statePatch) x.swipeStates = [structuredClone(x.statePatch)];
             x.swipeId = 0;
         });
     }
@@ -172,10 +173,14 @@ function swipe(id, dir) {
         const img = Array.isArray(x.swipeImages) ? (x.swipeImages[idx] || '') : '';
         if (img) x.imageText = img;
         else delete x.imageText;
+        const st = Array.isArray(x.swipeStates) ? (x.swipeStates[idx] || null) : null;
+        if (st && typeof st === 'object') x.statePatch = structuredClone(st);
+        else delete x.statePatch;
     };
     if (dir === 'prev' && cur > 0) updateMessage(id, (x) => applySwipe(x, cur - 1));
     else if (dir === 'next' && cur < m.swipes.length - 1) updateMessage(id, (x) => applySwipe(x, cur + 1));
     else if (dir === 'next') { generateReply(f.contact, { swipeOf: id, onUpdate: render }); return; }
+    api.refreshScene?.();
     render();
 }
 
@@ -207,6 +212,7 @@ export function openPhone(contact = null) {
     ui.imageMode = false;
     if (contact !== null) ui.contact = contact;
     render();
+    api.refreshScene?.();
 }
 
 export function closePhone() {
@@ -214,6 +220,7 @@ export function closePhone() {
     ui.imageMode = false;
     modal()?.classList.add('hidden');
     setViewing(null, false);
+    api.refreshScene?.();
 }
 
 export function togglePhone() { if (isOpen()) closePhone(); else openPhone(); }
@@ -268,7 +275,7 @@ export function createPhoneUI() {
     $m.on('click', '.npcbp-del-thread', (e) => {
         e.stopPropagation();
         const id = String($(e.currentTarget).closest('.npcbp-contact').data('contact'));
-        confirmDelete(id).then((ok) => { if (ok) { deleteThread(id); refreshBadges(); render(); } });
+        confirmDelete(id).then((ok) => { if (ok) { deleteThread(id); refreshBadges(); api.refreshScene?.(); render(); } });
     });
     // Bubbles: select (shows the actions on touch), swipe, edit, delete.
     $m.on('click', '.npcbp-msg', (e) => {
@@ -279,7 +286,7 @@ export function createPhoneUI() {
     const idOf = (e) => Number($(e.target).closest('.npcbp-msg').data('id'));
     $m.on('click', '.npcbp-swipe', (e) => { e.stopPropagation(); swipe(idOf(e), $(e.currentTarget).data('dir')); });
     $m.on('click', '[data-act="edit"]', (e) => { e.stopPropagation(); ui.editing = idOf(e); render(); });
-    $m.on('click', '[data-act="del"]', (e) => { e.stopPropagation(); const id = idOf(e); deleteMessage(id); if (ui.editing === id) ui.editing = null; refreshBadges(); render(); });
+    $m.on('click', '[data-act="del"]', (e) => { e.stopPropagation(); const id = idOf(e); deleteMessage(id); if (ui.editing === id) ui.editing = null; refreshBadges(); api.refreshScene?.(); render(); });
     $m.on('click', '.npcbp-edit-cancel', (e) => { e.stopPropagation(); ui.editing = null; render(); });
     $m.on('click', '.npcbp-edit-save', (e) => {
         e.stopPropagation();

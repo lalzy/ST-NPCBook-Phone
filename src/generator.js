@@ -7,6 +7,7 @@ import { api, ctx } from './host.js';
 import { USER, contactInfo, contactStateInfo, displayName } from './contacts.js';
 import { DEFAULT_SYSTEM_PROMPT, settings } from './settings.js';
 import { stripMobileHistory } from './history.js';
+import { computePhoneScene } from './phoneState.js';
 import { appendMessage, findMessage, store, threadOf, updateMessage } from './storage.js';
 import { isViewing, notifyIncoming } from './notify.js';
 
@@ -72,7 +73,7 @@ function formatMessageBody(m) {
 }
 
 /** The prompt for a reply from `contact`, given the thread's messages up to the reply. */
-export function buildPrompt(contact, messages, { regenerate = null, maxChatIndex = null } = {}) {
+export function buildPrompt(contact, messages, { regenerate = null, maxChatIndex = null, scene = null } = {}) {
     const c = ctx();
     const name = displayName(contact);
     const user = displayName(USER);
@@ -84,7 +85,7 @@ export function buildPrompt(contact, messages, { regenerate = null, maxChatIndex
             .map(m => `${m.name || (m.is_user ? user : c.name2)}: ${stripMobileHistory(m.mes)}`)
             .filter(l => !/:\s*$/.test(l)).join('\n')
         : '';
-    const liveState = contactStateInfo(contact);
+    const liveState = contactStateInfo(contact, scene);
     // When buildCharContext provides the full <char> XML, avoid duplicating the static Character Info block.
     const info = liveState.startsWith('<char') ? '' : contactInfo(contact);
     const trackingRules = typeof api.buildTrackingRules === 'function'
@@ -150,7 +151,9 @@ export async function generateReply(contact, { swipeOf = null, onUpdate = null }
     busy(true);
     try {
         const prior = list.slice(0, upTo);
-        const prompt = buildPrompt(contact, prior, { regenerate, maxChatIndex });
+        // Compute staged phone state strictly BEFORE swipeOf (or current staged phone state for a new reply).
+        const { scene: phoneScene } = computePhoneScene({ beforeId: swipeOf });
+        const prompt = buildPrompt(contact, prior, { regenerate, maxChatIndex, scene: phoneScene });
         const user = displayName(USER);
         const reply = await c.generateRaw({ prompt, systemPrompt: '', stopStrings: [`\n${user}:`, '\nUser:'] });
         let raw = String(reply || '').trim();
@@ -161,15 +164,6 @@ export async function generateReply(contact, { swipeOf = null, onUpdate = null }
         const { cleaned, statePatch } = parseReplyStateTag(raw, contact);
         const { text, imageText } = parseReplyImageTag(cleaned);
         if (!text && !imageText) return;
-        if (statePatch) {
-            const lastUserMsg = [...prior].reverse().find(m => m.from === USER);
-            const textCtx = { user: lastUserMsg ? formatMessageBody(lastUserMsg) : '', reply: cleaned };
-            if (typeof api.applyInstanceEntry === 'function') {
-                api.applyInstanceEntry(contact, statePatch, { source: 'tracker', text: textCtx });
-            } else if (typeof api.updateInstanceState === 'function') {
-                api.updateInstanceState(contact, statePatch);
-            }
-        }
         if (swipeOf !== null) {
             updateMessage(swipeOf, (m) => {
                 m.swipes = Array.isArray(m.swipes) ? m.swipes : [m.text || ''];
@@ -181,24 +175,37 @@ export async function generateReply(contact, { swipeOf = null, onUpdate = null }
                     while (m.swipeImages.length < m.swipes.length) m.swipeImages.push('');
                     m.swipeImages.push(imageText || '');
                 }
+                const hadStates = Array.isArray(m.swipeStates) || !!m.statePatch || !!statePatch;
+                if (hadStates) {
+                    if (!Array.isArray(m.swipeStates)) {
+                        m.swipeStates = m.swipes.map((_, i) => (i === (m.swipeId || 0) ? (m.statePatch ? structuredClone(m.statePatch) : null) : null));
+                    }
+                    while (m.swipeStates.length < m.swipes.length) m.swipeStates.push(null);
+                    m.swipeStates.push(statePatch ? structuredClone(statePatch) : null);
+                }
                 m.swipes.push(text);
                 m.swipeId = m.swipes.length - 1;
                 m.text = text;
                 if (imageText) m.imageText = imageText;
                 else delete m.imageText;
+                if (statePatch) m.statePatch = structuredClone(statePatch);
+                else delete m.statePatch;
             });
         } else {
             appendMessage(contact, {
                 from: contact,
                 text,
                 imageText,
+                statePatch,
                 swipes: [text],
                 ...(imageText ? { swipeImages: [imageText] } : {}),
+                ...(statePatch ? { swipeStates: [statePatch] } : {}),
                 swipeId: 0,
                 unread: !isViewing(contact),
             });
             notifyIncoming(contact, [{ text, imageText }]);
         }
+        api.refreshScene?.();
         onUpdate?.();
     } catch (e) {
         console.warn('[NPC Book — Phone] reply failed', e);

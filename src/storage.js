@@ -102,7 +102,7 @@ export function threadList() {
 }
 
 /** Add a message to a contact's thread. `from` is an id ('user' or the sender's id). Returns the stored message. */
-export function appendMessage(contact, { from, text = '', image = null, imageText = '', swipes = null, swipeImages = null, swipeId = null, name = '', src = null, unread = false }) {
+export function appendMessage(contact, { from, text = '', image = null, imageText = '', swipes = null, swipeImages = null, swipeStates = null, statePatch = null, swipeId = null, name = '', src = null, unread = false }) {
     const s = store();
     if (!s || !contact) return null;
     const list = threadOf(contact, true);
@@ -111,6 +111,8 @@ export function appendMessage(contact, { from, text = '', image = null, imageTex
     if (imageText) e.imageText = imageText;
     if (Array.isArray(swipes)) e.swipes = [...swipes];
     if (Array.isArray(swipeImages)) e.swipeImages = [...swipeImages];
+    if (Array.isArray(swipeStates)) e.swipeStates = swipeStates.map(x => (x && typeof x === 'object' ? structuredClone(x) : null));
+    if (statePatch && typeof statePatch === 'object') e.statePatch = structuredClone(statePatch);
     if (typeof swipeId === 'number') e.swipeId = swipeId;
     if (name) e.name = name;
     if (src) e.src = { ...src };

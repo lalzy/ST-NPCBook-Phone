@@ -116,13 +116,13 @@ export function contactInfo(id) {
  * (state, posture, mood, feelings, wearing/exposure, wardrobe, relationships, and every installed sister extension),
  * falling back to a plain-text summary if an older NPC Book version is running.
  */
-export function contactStateInfo(id) {
+export function contactStateInfo(id, scene = null) {
     if (!id || id === USER || id === MAIN) return '';
     if (typeof api.buildCharContext === 'function') {
-        const xml = api.buildCharContext(id);
+        const xml = api.buildCharContext(id, { scene });
         if (xml && String(xml).trim()) return String(xml).trim();
     }
-    const inst = api.getInstance?.(id);
+    const inst = (scene?.instances?.[id]) ?? api.getInstance?.(id);
     if (!inst) return '';
     const s = api.getSettings?.() || {};
     const slotLabel = api.clothing?.SLOT_LABEL || {};

@@ -6,6 +6,7 @@ import { processGreetings } from './greeting.js';
 import { injectAt, injectOnLatestUserMessage } from './history.js';
 import { notifyIncoming, refreshBadges, updateBadges } from './notify.js';
 import { extractReplyTexts } from './payload.js';
+import { computePhoneScene, savePhoneOverride } from './phoneState.js';
 import { mountSettings, settings } from './settings.js';
 import { appendMessage, dropStaleReplyTexts, reconcileWithChat, restoreReplyTexts, totalUnread } from './storage.js';
 import { applyLayoutMode, createPhoneUI, isOpen, openPhone, registerWandButton, render, resetView, togglePhone } from './ui.js';
@@ -80,6 +81,12 @@ function definition() {
         // The AI is told it can text you (Settings → "The AI can send texts").
         instructions: () => (settings().llmTexts ? String(settings().llmRule || '') : ''),
         placeholders: { PHONE_CONTACTS: contactsForPrompt },
+        // While the phone overlay is open, NPC popups and the scene bar display the staged phone state.
+        displayScene: () => {
+            if (!isOpen()) return null;
+            const { scene } = computePhoneScene();
+            return scene ? { scene, label: 'Phone state', onSave: savePhoneOverride } : null;
+        },
     };
     if (s.sceneButton) {
         def.sceneButton = {
