@@ -71,18 +71,29 @@ export function parseReplyStateTag(raw, contact = null) {
     return { cleaned, statePatch: parsed };
 }
 
-/** Parse an LLM phone reply for an optional `[IMAGE: description]` tag. */
+/** Parse an LLM phone reply for an optional `[IMAGE: ...]` / `[Sent an image: ...]` / `<image>...</image>` tag. */
 export function parseReplyImageTag(raw) {
     const src = String(raw || '').trim();
-    const m = src.match(/\[\s*(?:image|photo|img|pic|picture)\s*:\s*([^\]]+)\]/i);
-    if (!m) return { text: src, imageText: '' };
-    const imageText = m[1].trim();
-    const text = src.replace(m[0], '').replace(/\n{3,}/g, '\n\n').trim();
-    return { text, imageText };
+    const bracket = src.match(/\[\s*(?:(?:sent|sends?|attached|sending)\s+(?:an?\s+)?)?(?:image|photo|img|pic|picture|selfie)(?:\s+attached)?\s*[:\-]\s*([^\]]+)\]/i);
+    if (bracket) {
+        const imageText = bracket[1].trim();
+        const text = src.replace(bracket[0], '').replace(/\n{3,}/g, '\n\n').trim();
+        return { text, imageText };
+    }
+    const xml = src.match(/<(image|photo|image-text|img-text)\b[^>]*>([\s\S]*?)<\/\1>/i);
+    if (xml) {
+        const imageText = xml[2].trim();
+        const text = src.replace(xml[0], '').replace(/\n{3,}/g, '\n\n').trim();
+        return { text, imageText };
+    }
+    return { text: src, imageText: '' };
 }
 
-function formatMessageBody(m) {
-    if (m?.imageText) return `[Sent an image: ${m.imageText}]${m.text ? ` ${m.text}` : ''}`;
+function formatMessageBody(m, { forAssistant = false } = {}) {
+    if (m?.imageText) {
+        const tag = forAssistant ? `[IMAGE: ${m.imageText}]` : `[Sent an image: ${m.imageText}]`;
+        return `${tag}${m.text ? `\n${m.text}` : ''}`;
+    }
     return m?.text || (m?.image ? '[Sent an image]' : '');
 }
 
@@ -166,9 +177,9 @@ export function buildPromptMessages(contact, messages, { regenerate = null, maxC
     });
 
     for (const m of messages || []) {
-        const body = formatMessageBody(m);
-        if (!body) continue;
         const isUser = m.from === USER;
+        const body = formatMessageBody(m, { forAssistant: !isUser });
+        if (!body) continue;
         // If another NPC sent a text in this thread, prefix their display name so the model knows who spoke.
         const content = (!isUser && m.from !== contact) ? `${displayName(m.from, m.name)}: ${body}` : body;
         out.push({ role: isUser ? 'user' : 'assistant', content });
