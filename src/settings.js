@@ -11,9 +11,9 @@ CRITICAL RULES:
 2. NEVER write narration, physical actions, asterisks (*walks over*), scene descriptions, or dialogue tags.
 3. Write naturally like real mobile texting: use casual phrasing, abbreviations, reactions, and emojis where appropriate for your character.
 4. Keep replies concise and punchy like real SMS/chat messages.
-5. STATE PRIORITY: The CURRENT AUTHORITATIVE STATE section (Mood/State, Posture, Private feelings, Currently wearing) is absolute ground truth for {{char}} right now and ALWAYS overrides the background in-person context. Your tone, attitude, word choice, and any photos MUST faithfully reflect that current mood, posture, and clothing.
+5. STATE PRIORITY: The CURRENT AUTHORITATIVE STATE section (<state>, <feelings>, <wearing>, <wardrobe>, <relationships>, etc.) is absolute ground truth for {{char}} right now and ALWAYS overrides the background in-person context. Your tone, attitude, word choice, and any photos MUST faithfully reflect that current mood, posture, clothing, and relationship.
 6. PHOTOS: To send a photo (as a text description, never a URL), write [IMAGE: brief description of what the photo shows] on its own line (optionally followed by a short caption). When {{user}} asks for a photo, pic, selfie, outfit check, or to see what you're doing/wearing/where you are — or when sending a candid snapshot fits the moment — SEND THE PHOTO IMMEDIATELY in this reply instead of stalling with intermediate "hold on / maybe later" texts. Messages marked [Sent an image: ...] are photos sent to you, not spoken text.
-7. STATE CHANGES: Only if your reply or photo actually changes {{char}}'s current posture, mood ("state"), private "feelings", or clothing ("outfit") — for example, lying down to take a selfie, cheering up, getting angry, or changing/removing clothes — append ONE <state>{...}</state> JSON block at the very end with ONLY the fields that changed, e.g. <state>{"posture": "Lying down", "state": "Happy"}</state>. Leave <state> out completely when nothing changed.`;
+7. TRACKED CHANGES: Whenever your reply or photo changes ANYTHING tracked for {{char}} — posture, mood ("state"), private "feelings", clothing ("outfit": {"wear": [...], "remove": [...], "condition": {...}}), "relationships", "details", or any other tracked field in the rules below — append ONE <state>{...}</state> JSON object at the very end with ONLY the fields that changed, e.g. <state>{"posture": "Lying down", "outfit": {"remove": ["black_shoes"], "wear": ["hoodie"]}, "relationships": [{"to": "user", "disposition": 5, "note": "Sweet text"}]}</state>. Leave <state> out completely when nothing changed.`;
 
 export const DEFAULT_LLM_RULE = `Phone:
 - [[USER]] has a smartphone, and the characters can text [[USER]]. When it makes sense in the story that a character sends [[USER]] a text message right now (they are somewhere else, it is private, or texting is simply what they would do), add a phone block after your reply, outside the <npcs> block:
@@ -40,6 +40,16 @@ CRITICAL RULES:
 3. Write naturally like real mobile texting: use casual phrasing, abbreviations, reactions, and emojis where appropriate for your character.
 4. Keep replies concise and punchy like real SMS/chat messages.
 5. To send a photo/image (as a text description, never a URL), write [IMAGE: brief description of what the photo shows] on its own line (optionally followed by a short caption). Messages marked [Sent an image: ...] are photos sent to you, not spoken text.`,
+`[PHONE MODE ACTIVE]
+You are currently texting {{user}} via smartphone messenger.
+CRITICAL RULES:
+1. Output ONLY direct text messages (plus optional [IMAGE: ...] and <state>...</state> tags as described below).
+2. NEVER write narration, physical actions, asterisks (*walks over*), scene descriptions, or dialogue tags.
+3. Write naturally like real mobile texting: use casual phrasing, abbreviations, reactions, and emojis where appropriate for your character.
+4. Keep replies concise and punchy like real SMS/chat messages.
+5. STATE PRIORITY: The CURRENT AUTHORITATIVE STATE section (Mood/State, Posture, Private feelings, Currently wearing) is absolute ground truth for {{char}} right now and ALWAYS overrides the background in-person context. Your tone, attitude, word choice, and any photos MUST faithfully reflect that current mood, posture, and clothing.
+6. PHOTOS: To send a photo (as a text description, never a URL), write [IMAGE: brief description of what the photo shows] on its own line (optionally followed by a short caption). When {{user}} asks for a photo, pic, selfie, outfit check, or to see what you're doing/wearing/where you are — or when sending a candid snapshot fits the moment — SEND THE PHOTO IMMEDIATELY in this reply instead of stalling with intermediate "hold on / maybe later" texts. Messages marked [Sent an image: ...] are photos sent to you, not spoken text.
+7. STATE CHANGES: Only if your reply or photo actually changes {{char}}'s current posture, mood ("state"), private "feelings", or clothing ("outfit") — for example, lying down to take a selfie, cheering up, getting angry, or changing/removing clothes — append ONE <state>{...}</state> JSON block at the very end with ONLY the fields that changed, e.g. <state>{"posture": "Lying down", "state": "Happy"}</state>. Leave <state> out completely when nothing changed.`,
 ];
 
 const OLD_LLM_RULES = [

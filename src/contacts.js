@@ -112,11 +112,16 @@ export function contactInfo(id) {
 }
 
 /**
- * Live authoritative NPC Book instance state for `id` (mood, posture, private feelings, currently wearing, wardrobe),
- * or '' when the contact has no NPC Book instance.
+ * Live authoritative NPC Book instance state for `id`: prefers NPC Book's complete <char> XML block
+ * (state, posture, mood, feelings, wearing/exposure, wardrobe, relationships, and every installed sister extension),
+ * falling back to a plain-text summary if an older NPC Book version is running.
  */
 export function contactStateInfo(id) {
     if (!id || id === USER || id === MAIN) return '';
+    if (typeof api.buildCharContext === 'function') {
+        const xml = api.buildCharContext(id);
+        if (xml && String(xml).trim()) return String(xml).trim();
+    }
     const inst = api.getInstance?.(id);
     if (!inst) return '';
     const s = api.getSettings?.() || {};
@@ -132,7 +137,8 @@ export function contactStateInfo(id) {
             const parts = worn.map((w) => {
                 const cond = w.condition && w.condition !== defCond ? ` (${w.condition})` : '';
                 const slots = (w.slots || []).map(k => slotLabel[k] || k).join(' + ');
-                return slots ? `${slots}: ${w.name}${cond}` : `${w.name}${cond}`;
+                const idPrefix = w.id ? `${w.id} = ` : '';
+                return slots ? `${idPrefix}${w.name}${cond} [${slots}]` : `${idPrefix}${w.name}${cond}`;
             });
             const exp = s.describeExposure !== false && api.clothing?.exposureSummary ? api.clothing.exposureSummary(worn) : '';
             lines.push(`Currently wearing: ${parts.length ? parts.join('; ') : 'nothing'}${exp ? ` [exposure: ${exp}]` : ''}`);

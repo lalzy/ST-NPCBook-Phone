@@ -28,25 +28,31 @@ function systemPrompt(contact) {
     return sub.replace(/\{\{user\}\}/gi, displayName(USER));
 }
 
-/** Parse an optional `<state>{...}</state>` block at the end of a phone reply and strip it from the displayed text. */
-export function parseReplyStateTag(raw) {
+/**
+ * Parse an optional `<state>{...}</state>` (or `<npcs>[{...}]</npcs>`) block at the end of a phone reply
+ * and strip it from the displayed text. Uses NPC Book's forgiving JSON parser.
+ */
+export function parseReplyStateTag(raw, contact = null) {
     const src = String(raw || '').trim();
-    const m = src.match(/<state\b[^>]*>([\s\S]*?)(?:<\/state>|$)/i);
+    const m = src.match(/<(state|npcs)\b[^>]*>([\s\S]*?)(?:<\/\1>|$)/i);
     if (!m) return { cleaned: src, statePatch: null };
     const cleaned = src.replace(m[0], '').replace(/\n{3,}/g, '\n\n').trim();
-    const body = m[1].trim();
+    const body = m[2].trim();
     if (!body) return { cleaned, statePatch: null };
     let parsed = null;
     if (typeof api.util?.parseJson === 'function') {
-        const res = api.util.parseJson(body);
-        if (res && typeof res === 'object' && !Array.isArray(res)) parsed = res;
+        parsed = api.util.parseJson(body);
     }
     if (!parsed) {
-        try {
-            const p = JSON.parse(body);
-            if (p && typeof p === 'object' && !Array.isArray(p)) parsed = p;
-        } catch { /* ignore malformed state block */ }
+        try { parsed = JSON.parse(body); } catch { /* ignore malformed block */ }
     }
+    if (Array.isArray(parsed)) {
+        const objs = parsed.filter(x => x && typeof x === 'object' && !Array.isArray(x));
+        const norm = (v) => String(v ?? '').trim().toLowerCase();
+        const match = contact ? objs.find(x => norm(x.id) === norm(contact) || norm(x.name) === norm(displayName(contact))) : null;
+        parsed = match || (objs.length === 1 ? objs[0] : null);
+    }
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) parsed = null;
     return { cleaned, statePatch: parsed };
 }
 
@@ -78,16 +84,14 @@ export function buildPrompt(contact, messages, { regenerate = null, maxChatIndex
             .map(m => `${m.name || (m.is_user ? user : c.name2)}: ${stripMobileHistory(m.mes)}`)
             .filter(l => !/:\s*$/.test(l)).join('\n')
         : '';
-    const info = contactInfo(contact);
     const liveState = contactStateInfo(contact);
-    const nbSettings = api.getSettings?.() || {};
-    const stateOptions = [
-        Array.isArray(nbSettings.postures) && nbSettings.postures.length ? `Valid postures: ${nbSettings.postures.join(', ')}` : '',
-        Array.isArray(nbSettings.states) && nbSettings.states.length ? `Valid moods ("state"): ${nbSettings.states.join(', ')}` : '',
-        Array.isArray(nbSettings.conditions) && nbSettings.conditions.length ? `Valid clothing conditions: ${nbSettings.conditions.join(', ')}` : '',
-    ].filter(Boolean).join('\n');
+    // When buildCharContext provides the full <char> XML, avoid duplicating the static Character Info block.
+    const info = liveState.startsWith('<char') ? '' : contactInfo(contact);
+    const trackingRules = typeof api.buildTrackingRules === 'function'
+        ? api.buildTrackingRules({ excludeExtIds: ['phone'] })
+        : '';
     const stateSection = liveState
-        ? `\n\n--- CURRENT AUTHORITATIVE STATE OF ${name} (HIGHEST PRIORITY — ALWAYS OVERRIDES IN-PERSON CONTEXT) ---\n${liveState}\n(IMPORTANT: Treat the state above as absolute ground truth for ${name} right now, even if the background in-person context implies a different mood, posture, or outfit. Match ${name}'s tone, word choice, and any photo descriptions to this exact mood, posture, and clothing. If this reply or photo changes ${name}'s posture, mood, feelings, or outfit, end with <state>{...}</state> containing only the changed fields.${stateOptions ? `\n${stateOptions}` : ''})`
+        ? `\n\n--- CURRENT AUTHORITATIVE STATE OF ${name} (HIGHEST PRIORITY — ALWAYS OVERRIDES IN-PERSON CONTEXT) ---\n${liveState}\n(IMPORTANT: Treat the character block above as absolute ground truth for ${name} right now, even if the background in-person context implies a different mood, posture, outfit, or relationship. Match ${name}'s tone, word choice, and any photo descriptions to this exact state.\nIf your reply or photo changes ANYTHING tracked for ${name} — posture, mood ("state"), feelings, clothing ("outfit"), wardrobe, relationships, details, or any custom field — append ONE <state>{...}</state> JSON object at the very end with ONLY the changed fields. Leave <state> out completely if nothing changed.${trackingRules ? `\n\nTracking Rules (same format as main chat, inside <state>{...}</state>):\n${trackingRules}` : ''})`
         : '';
 
     const lineOf = (m) => `${displayName(m.from, m.name)}: ${formatMessageBody(m)}`;
@@ -145,7 +149,8 @@ export async function generateReply(contact, { swipeOf = null, onUpdate = null }
     generating = true;
     busy(true);
     try {
-        const prompt = buildPrompt(contact, list.slice(0, upTo), { regenerate, maxChatIndex });
+        const prior = list.slice(0, upTo);
+        const prompt = buildPrompt(contact, prior, { regenerate, maxChatIndex });
         const user = displayName(USER);
         const reply = await c.generateRaw({ prompt, systemPrompt: '', stopStrings: [`\n${user}:`, '\nUser:'] });
         let raw = String(reply || '').trim();
@@ -153,11 +158,17 @@ export async function generateReply(contact, { swipeOf = null, onUpdate = null }
         const tag = `${displayName(contact)}:`;
         if (raw.startsWith(tag)) raw = raw.slice(tag.length).trim();
         if (!raw) return;
-        const { cleaned, statePatch } = parseReplyStateTag(raw);
+        const { cleaned, statePatch } = parseReplyStateTag(raw, contact);
         const { text, imageText } = parseReplyImageTag(cleaned);
         if (!text && !imageText) return;
-        if (statePatch && typeof api.updateInstanceState === 'function') {
-            api.updateInstanceState(contact, statePatch);
+        if (statePatch) {
+            const lastUserMsg = [...prior].reverse().find(m => m.from === USER);
+            const textCtx = { user: lastUserMsg ? formatMessageBody(lastUserMsg) : '', reply: cleaned };
+            if (typeof api.applyInstanceEntry === 'function') {
+                api.applyInstanceEntry(contact, statePatch, { source: 'tracker', text: textCtx });
+            } else if (typeof api.updateInstanceState === 'function') {
+                api.updateInstanceState(contact, statePatch);
+            }
         }
         if (swipeOf !== null) {
             updateMessage(swipeOf, (m) => {
