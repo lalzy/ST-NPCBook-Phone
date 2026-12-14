@@ -72,8 +72,22 @@ function formatMessageBody(m) {
     return m?.text || (m?.image ? '[Sent an image]' : '');
 }
 
+/** Build the actual `system` role prompt sent to `generateRaw` (Phone system prompt + NPC Book tracking rules). */
+export function buildSystemPrompt(contact, { hasLiveState = true } = {}) {
+    const base = systemPrompt(contact);
+    if (!hasLiveState) return base;
+    const name = displayName(contact);
+    const trackingRules = typeof api.buildTrackingRules === 'function'
+        ? api.buildTrackingRules({ excludeExtIds: ['phone'] })
+        : '';
+    const stateInstr = `If your reply or photo changes ANYTHING tracked for ${name} — posture, mood ("state"), feelings, clothing ("outfit"), wardrobe, relationships, details, or any custom field — append ONE <state>{...}</state> JSON object at the very end with ONLY the changed fields. Leave <state> out completely if nothing changed.`;
+    return trackingRules
+        ? `${base}\n\n${stateInstr}\n\nTracking Rules (same format as main chat, inside <state>{...}</state>):\n${trackingRules}`
+        : `${base}\n\n${stateInstr}`;
+}
+
 /** The prompt for a reply from `contact`, given the thread's messages up to the reply. */
-export function buildPrompt(contact, messages, { regenerate = null, maxChatIndex = null, scene = null } = {}) {
+export function buildPrompt(contact, messages, { regenerate = null, maxChatIndex = null, scene = null, includeSystem = false } = {}) {
     const c = ctx();
     const name = displayName(contact);
     const user = displayName(USER);
@@ -92,47 +106,46 @@ export function buildPrompt(contact, messages, { regenerate = null, maxChatIndex
     const scenario = rawScenario
         ? (typeof c.substituteParams === 'function' ? c.substituteParams(rawScenario) : rawScenario)
         : '';
-    const scenarioSection = scenario ? `\n\n--- STORY SCENARIO ---\n${scenario}` : '';
+    const scenarioSection = scenario ? `--- STORY SCENARIO ---\n${scenario}\n\n` : '';
 
     const liveState = contactStateInfo(contact, scene);
     // When buildCharContext provides the full <char> XML, avoid duplicating the static Character Info block.
     const info = liveState.startsWith('<char') ? '' : contactInfo(contact);
-    const trackingRules = typeof api.buildTrackingRules === 'function'
-        ? api.buildTrackingRules({ excludeExtIds: ['phone'] })
-        : '';
     const stateSection = liveState
-        ? `\n\n--- CURRENT CHARACTER SHEET: ${name} ---\n${liveState}\n(Live state fields above — <state> mood/posture, <feelings>, <wearing>, <wardrobe>, <relationships> — are ${name}'s exact current state right now and take priority over earlier descriptions of their mood, posture, or clothing. They do NOT override the main story's plot, events, or what ${name} knows/doesn't know.\nIf your reply or photo changes ANYTHING tracked for ${name} — posture, mood ("state"), feelings, clothing ("outfit"), wardrobe, relationships, details, or any custom field — append ONE <state>{...}</state> JSON object at the very end with ONLY the changed fields. Leave <state> out completely if nothing changed.${trackingRules ? `\n\nTracking Rules (same format as main chat, inside <state>{...}</state>):\n${trackingRules}` : ''})`
+        ? `--- CURRENT CHARACTER SHEET: ${name} ---\n${liveState}\n(Live state fields above — <state> mood/posture, <feelings>, <wearing>, <wardrobe>, <relationships> — are ${name}'s exact current state right now and take priority over earlier descriptions of their mood, posture, or clothing. They do NOT override the main story's plot, events, or what ${name} knows/doesn't know.)\n\n`
         : '';
 
-    const storySection = `\n\n--- MAIN STORY (Ongoing narrative directly preceding these texts — active canon, NOT background noise. Stay strictly in-character and respect what ${name} actually knows, doesn't know, believes, and would realistically feel, react with, or refuse.) ---\n${recent || '(None)'}`;
+    const storySection = `--- MAIN STORY (Active canon directly preceding these texts) ---\n${recent || '(None)'}\n\n`;
 
     const lineOf = (m) => `${displayName(m.from, m.name)}: ${formatMessageBody(m)}`;
     const thread = messages.map(lineOf).join('\n');
 
     let header;
     let body = thread;
-    let regenNote = '';
+    let cue = '';
     if (regenerate) {
         const prev = formatMessageBody(regenerate).replace(/\s+/g, ' ').trim();
         if (!messages.length) {
             header = `--- PHONE TEXT THREAD (Continuation of the story above — write a fresh alternative version of ${name}'s opening text to ${user}) ---`;
             body = '(No prior texts yet — this is the very first message in the thread.)';
-            regenNote = prev
+            cue = prev
                 ? `\n[REGENERATING PREVIOUS MESSAGE: Replace ${name}'s previous draft ("${prev}") with a different take on this SAME opening beat. Do NOT continue the conversation, do NOT reply to the previous draft, and do NOT act as if ${name} already texted and got no answer.]`
                 : `\n[REGENERATING PREVIOUS MESSAGE: Write a fresh opening text from ${name}. Do NOT act as if ${name} already texted and got no answer.]`;
         } else {
             header = `--- PHONE TEXT THREAD (Continuation of the story above — write a fresh alternative version of ${name}'s next text in reply to the thread below) ---`;
-            regenNote = prev
+            cue = prev
                 ? `\n[REGENERATING PREVIOUS MESSAGE: Replace ${name}'s previous draft ("${prev}") with a different take on this SAME beat in reply to the thread above. Do NOT continue past the previous draft or act as if it was already sent.]`
                 : `\n[REGENERATING PREVIOUS MESSAGE: Write a different alternative reply to the thread above. Do NOT continue past the previous reply.]`;
         }
     } else if (!messages.length) {
         header = `--- PHONE TEXT THREAD (Continuation of the story above — write ${name}'s opening text message to ${user}) ---`;
     } else {
-        header = `--- PHONE TEXT THREAD (Continuation of the story above via text message with ${name} — reply directly to the latest text below) ---`;
+        header = `--- PHONE TEXT THREAD (Continuation of the story above via text message with ${name}) ---`;
+        cue = `\n[React strictly in character as ${name} to the latest message above given the full story, real stakes, and ${name}'s personality, boundaries, and relationships. Do NOT blindly agree, play along, or keep an earlier affectionate/casual tone if the latest message reveals a shock, betrayal, mistake, or crisis.]`;
     }
 
-    return `${systemPrompt(contact)}${scenarioSection}${info ? `\n\n${info}` : ''}${stateSection}${storySection}\n\n${header}\n${body}${regenNote}\n${name}:`;
+    const sysPrefix = includeSystem ? `${buildSystemPrompt(contact, { hasLiveState: !!liveState })}\n\n` : '';
+    return `${sysPrefix}${scenarioSection}${info ? `${info}\n\n` : ''}${stateSection}${storySection}${header}\n${body}${cue}\n${name}:`;
 }
 
 /**
@@ -164,9 +177,11 @@ export async function generateReply(contact, { swipeOf = null, onUpdate = null }
         const prior = list.slice(0, upTo);
         // Compute staged phone state strictly BEFORE swipeOf (or current staged phone state for a new reply).
         const { scene: phoneScene } = computePhoneScene({ beforeId: swipeOf });
-        const prompt = buildPrompt(contact, prior, { regenerate, maxChatIndex, scene: phoneScene });
+        const hasLiveState = !!contactStateInfo(contact, phoneScene);
+        const sysPrompt = buildSystemPrompt(contact, { hasLiveState });
+        const prompt = buildPrompt(contact, prior, { regenerate, maxChatIndex, scene: phoneScene, includeSystem: false });
         const user = displayName(USER);
-        const reply = await c.generateRaw({ prompt, systemPrompt: '', stopStrings: [`\n${user}:`, '\nUser:'] });
+        const reply = await c.generateRaw({ prompt, systemPrompt: sysPrompt, stopStrings: [`\n${user}:`, '\nUser:'] });
         let raw = String(reply || '').trim();
         // A reply that starts with the contact's own name tag.
         const tag = `${displayName(contact)}:`;
