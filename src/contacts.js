@@ -19,7 +19,11 @@ export function mainCharacter() {
 export function mainNpcId() {
     const c = ctx();
     if (!mainCharacter() || !c.name2) return null;
-    return api.resolveNpc(c.name2) ?? null;
+    const hit = api.resolveNpc(c.name2);
+    if (hit) return hit;
+    const n = normalize(c.name2);
+    const inst = Object.values(api.getChatScene()?.instances || {}).find(i => i && (normalize(i.name) === n || normalize(i.id) === n));
+    return inst?.id ?? null;
 }
 
 /** The NPC (chat copy, else card) for an id, or null. */
@@ -69,8 +73,9 @@ export function avatarFor(id, cls = '') {
 }
 
 /**
- * Who you can text in this chat: [{ id, inScene }]. The chat's NPCs (those in the scene first; dead ones left out) and
- * the chat's character card.
+ * Who you can text in this chat: [{ id, inScene }]. The chat's NPCs (those in the scene first; dead ones left out).
+ * Only falls back to the SillyTavern character card (MAIN) when the chat has no NPC Book instances at all,
+ * preventing a duplicate "Chat character" entry alongside the opening cast.
  */
 export function chatContacts() {
     const out = [];
@@ -79,10 +84,10 @@ export function chatContacts() {
     const insts = Object.values(scene?.instances || {}).filter(i => i && !i.dead);
     insts.sort((a, b) => (active.has(b.id) - active.has(a.id)) || String(a.name).localeCompare(String(b.name)));
     for (const i of insts) out.push({ id: i.id, inScene: active.has(i.id) });
-    // The chat's character, unless it is one of the NPCs above (same name): one contact, not two.
-    const mainId = mainCharacter() ? mainNpcId() : null;
-    if (mainCharacter() && !mainId) out.push({ id: MAIN, inScene: false });
-    else if (mainId && !out.some(x => x.id === mainId)) out.push({ id: mainId, inScene: false });
+    if (!out.length && mainCharacter()) {
+        const mainId = mainNpcId();
+        out.push({ id: mainId || MAIN, inScene: false });
+    }
     return out;
 }
 

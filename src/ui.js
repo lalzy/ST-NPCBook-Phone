@@ -78,7 +78,7 @@ function renderContacts() {
     const rows = [
         ...threads.map(t => ({ id: t.contact, last: t.last, unread: unread[t.contact] || 0 }))
             .sort((x, y) => (!!y.unread - !!x.unread) || (y.last.id - x.last.id)),
-        ...chatContacts().filter(x => !have.has(x.id)).map(x => ({ id: x.id, inScene: x.inScene, unread: 0 })),
+        ...chatContacts().filter(x => !have.has(x.id) && !(x.id === MAIN && threads.length)).map(x => ({ id: x.id, inScene: x.inScene, unread: 0 })),
     ];
     if (!rows.length) { host.append('<div class="npcbp-empty">Nobody to text yet. NPCs this chat has met show up here.</div>'); return; }
     for (const r of rows) {
