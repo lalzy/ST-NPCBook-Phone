@@ -85,6 +85,15 @@ export function buildPrompt(contact, messages, { regenerate = null, maxChatIndex
             .map(m => `${m.name || (m.is_user ? user : c.name2)}: ${stripMobileHistory(m.mes)}`)
             .filter(l => !/:\s*$/.test(l)).join('\n')
         : '';
+
+    // Include the active character card's scenario (if any) so the story premise is never lost past contextCount.
+    const ch = !c.groupId ? c.characters?.[c.characterId] : null;
+    const rawScenario = String(ch?.scenario || '').trim();
+    const scenario = rawScenario
+        ? (typeof c.substituteParams === 'function' ? c.substituteParams(rawScenario) : rawScenario)
+        : '';
+    const scenarioSection = scenario ? `\n\n--- STORY SCENARIO ---\n${scenario}` : '';
+
     const liveState = contactStateInfo(contact, scene);
     // When buildCharContext provides the full <char> XML, avoid duplicating the static Character Info block.
     const info = liveState.startsWith('<char') ? '' : contactInfo(contact);
@@ -92,8 +101,10 @@ export function buildPrompt(contact, messages, { regenerate = null, maxChatIndex
         ? api.buildTrackingRules({ excludeExtIds: ['phone'] })
         : '';
     const stateSection = liveState
-        ? `\n\n--- CURRENT AUTHORITATIVE STATE OF ${name} (HIGHEST PRIORITY — ALWAYS OVERRIDES IN-PERSON CONTEXT) ---\n${liveState}\n(IMPORTANT: Treat the character block above as absolute ground truth for ${name} right now, even if the background in-person context implies a different mood, posture, outfit, or relationship. Match ${name}'s tone, word choice, and any photo descriptions to this exact state.\nIf your reply or photo changes ANYTHING tracked for ${name} — posture, mood ("state"), feelings, clothing ("outfit"), wardrobe, relationships, details, or any custom field — append ONE <state>{...}</state> JSON object at the very end with ONLY the changed fields. Leave <state> out completely if nothing changed.${trackingRules ? `\n\nTracking Rules (same format as main chat, inside <state>{...}</state>):\n${trackingRules}` : ''})`
+        ? `\n\n--- CURRENT CHARACTER SHEET: ${name} ---\n${liveState}\n(Live state fields above — <state> mood/posture, <feelings>, <wearing>, <wardrobe>, <relationships> — are ${name}'s exact current state right now and take priority over earlier descriptions of their mood, posture, or clothing. They do NOT override the main story's plot, events, or what ${name} knows/doesn't know.\nIf your reply or photo changes ANYTHING tracked for ${name} — posture, mood ("state"), feelings, clothing ("outfit"), wardrobe, relationships, details, or any custom field — append ONE <state>{...}</state> JSON object at the very end with ONLY the changed fields. Leave <state> out completely if nothing changed.${trackingRules ? `\n\nTracking Rules (same format as main chat, inside <state>{...}</state>):\n${trackingRules}` : ''})`
         : '';
+
+    const storySection = `\n\n--- MAIN STORY (Ongoing narrative directly preceding these texts — active canon, NOT background noise. Stay strictly in-character and respect what ${name} actually knows, doesn't know, believes, and would realistically feel, react with, or refuse.) ---\n${recent || '(None)'}`;
 
     const lineOf = (m) => `${displayName(m.from, m.name)}: ${formatMessageBody(m)}`;
     const thread = messages.map(lineOf).join('\n');
@@ -104,24 +115,24 @@ export function buildPrompt(contact, messages, { regenerate = null, maxChatIndex
     if (regenerate) {
         const prev = formatMessageBody(regenerate).replace(/\s+/g, ' ').trim();
         if (!messages.length) {
-            header = `--- ACTIVE PHONE TEXT THREAD (Write a fresh alternative version of ${name}'s opening text to ${user}) ---`;
+            header = `--- PHONE TEXT THREAD (Continuation of the story above — write a fresh alternative version of ${name}'s opening text to ${user}) ---`;
             body = '(No prior texts yet — this is the very first message in the thread.)';
             regenNote = prev
                 ? `\n[REGENERATING PREVIOUS MESSAGE: Replace ${name}'s previous draft ("${prev}") with a different take on this SAME opening beat. Do NOT continue the conversation, do NOT reply to the previous draft, and do NOT act as if ${name} already texted and got no answer.]`
                 : `\n[REGENERATING PREVIOUS MESSAGE: Write a fresh opening text from ${name}. Do NOT act as if ${name} already texted and got no answer.]`;
         } else {
-            header = `--- ACTIVE PHONE TEXT THREAD (Write a fresh alternative version of ${name}'s next text in reply to the thread below) ---`;
+            header = `--- PHONE TEXT THREAD (Continuation of the story above — write a fresh alternative version of ${name}'s next text in reply to the thread below) ---`;
             regenNote = prev
                 ? `\n[REGENERATING PREVIOUS MESSAGE: Replace ${name}'s previous draft ("${prev}") with a different take on this SAME beat in reply to the thread above. Do NOT continue past the previous draft or act as if it was already sent.]`
                 : `\n[REGENERATING PREVIOUS MESSAGE: Write a different alternative reply to the thread above. Do NOT continue past the previous reply.]`;
         }
     } else if (!messages.length) {
-        header = `--- ACTIVE PHONE TEXT THREAD (Write ${name}'s opening text message to ${user}) ---`;
+        header = `--- PHONE TEXT THREAD (Continuation of the story above — write ${name}'s opening text message to ${user}) ---`;
     } else {
-        header = '--- ACTIVE PHONE TEXT THREAD (Reply directly to the latest text below) ---';
+        header = `--- PHONE TEXT THREAD (Continuation of the story above via text message with ${name} — reply directly to the latest text below) ---`;
     }
 
-    return `${systemPrompt(contact)}\n\n${info ? `${info}\n` : ''}--- RECENT IN-PERSON CONTEXT (Background only) ---\n${recent || '(None)'}${stateSection}\n\n${header}\n${body}${regenNote}\n${name}:`;
+    return `${systemPrompt(contact)}${scenarioSection}${info ? `\n\n${info}` : ''}${stateSection}${storySection}\n\n${header}\n${body}${regenNote}\n${name}:`;
 }
 
 /**
