@@ -104,9 +104,9 @@ export const save = () => ctx().saveSettingsDebounced();
 
 /** Drawer in Extensions → settings. `onChange(key)` runs after a setting changed. */
 export function mountSettings(onChange) {
-    if ($('#npcbp_settings').length) return;
+    if ($('#npcb_phone_settings').length) return;
     const s = settings();
-    const html = $(`<div id="npcbp_settings">
+    const html = $(`<div id="npcb_phone_settings">
         <div class="inline-drawer">
             <div class="inline-drawer-toggle inline-drawer-header"><b><i class="fa-solid fa-mobile-screen-button"></i> NPC Book — Phone</b><div class="inline-drawer-icon fa-solid fa-circle-chevron-down down"></div></div>
             <div class="inline-drawer-content">
